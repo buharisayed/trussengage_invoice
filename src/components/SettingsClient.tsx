@@ -12,6 +12,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { CURRENCIES } from "@/lib/calculations";
+import { readAndCompressImage } from "@/lib/image";
 import type { ClientRecord, CompanySettings, TemplateId } from "@/types/document";
 
 interface SettingsClientProps {
@@ -72,7 +73,7 @@ export function SettingsClient({
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = await readAndCompressImage(file, 800);
     setSettings((prev) => ({ ...prev, logoDataUrl: dataUrl }));
   };
 

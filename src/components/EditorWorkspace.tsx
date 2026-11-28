@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { CURRENCIES, calculateDocumentTotals, formatCurrency } from "@/lib/calculations";
 import { createEmptyLineItem } from "@/lib/defaults";
+import { readAndCompressImage } from "@/lib/image";
 import { DocumentPreview } from "@/components/templates/DocumentPreview";
 import type {
   ClientRecord,
@@ -83,7 +84,9 @@ export function EditorWorkspace({
   const [activeTab, setActiveTab] = useState<EditorTab>("basics");
   const [zoom, setZoom] = useState<number>(0.75);
   const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(
+    null
+  );
   const [hasCreated, setHasCreated] = useState(!isNew);
 
   useEffect(() => {
@@ -97,9 +100,9 @@ export function EditorWorkspace({
 
   const totals = calculateDocumentTotals(doc);
 
-  const showToast = (msg: string) => {
-    setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(null), 2500);
+  const showToast = (msg: string, kind: "success" | "error" = "success") => {
+    setToast({ msg, kind });
+    setTimeout(() => setToast(null), kind === "error" ? 4500 : 2500);
   };
 
   const handleSave = async (): Promise<boolean> => {
@@ -111,11 +114,19 @@ export function EditorWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ document: doc, incrementCounter: true }),
         });
-        if (!res.ok) throw new Error("Save failed");
+        if (res.status === 401) {
+          showToast("Session expired — please log in again", "error");
+          router.push("/login");
+          return false;
+        }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `Save failed (HTTP ${res.status})`);
+        }
         const data = await res.json();
         setDoc(data.document);
         setHasCreated(true);
-        showToast("Document saved");
+        showToast("Document saved", "success");
         router.replace(`/editor/${data.document.id}`);
       } else {
         const res = await fetch(`/api/documents/${doc.id}`, {
@@ -123,14 +134,23 @@ export function EditorWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ document: doc }),
         });
-        if (!res.ok) throw new Error("Update failed");
+        if (res.status === 401) {
+          showToast("Session expired — please log in again", "error");
+          router.push("/login");
+          return false;
+        }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `Update failed (HTTP ${res.status})`);
+        }
         const data = await res.json();
         setDoc(data.document);
-        showToast("Changes saved");
+        showToast("Changes saved", "success");
       }
       return true;
-    } catch {
-      showToast("Error saving document");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Error saving document";
+      showToast(msg, "error");
       return false;
     } finally {
       setSaving(false);
@@ -147,7 +167,7 @@ export function EditorWorkspace({
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = await readAndCompressImage(file, 800);
     setDoc((prev) => ({
       ...prev,
       branding: { ...prev.branding, logoDataUrl: dataUrl },
@@ -157,7 +177,7 @@ export function EditorWorkspace({
   const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = await readAndCompressImage(file, 600);
     setDoc((prev) => ({
       ...prev,
       signature: { ...prev.signature, imageDataUrl: dataUrl, enabled: true },
@@ -299,10 +319,16 @@ export function EditorWorkspace({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {savedNotice && (
-            <span className="hidden md:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
-              <Check className="w-3.5 h-3.5" />
-              {savedNotice}
+          {toast && (
+            <span
+              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full border ${
+                toast.kind === "error"
+                  ? "text-red-700 bg-red-50 border-red-200"
+                  : "text-emerald-700 bg-emerald-50 border-emerald-200"
+              }`}
+            >
+              {toast.kind === "success" && <Check className="w-3.5 h-3.5" />}
+              {toast.msg}
             </span>
           )}
 
