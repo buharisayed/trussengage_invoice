@@ -157,6 +157,34 @@ export function EditorWorkspace({
     }
   };
 
+  const handleStatusChange = async (newStatus: DocumentStatus) => {
+    const updatedDoc: DocumentRecord = { ...doc, status: newStatus };
+    setDoc(updatedDoc);
+    if (!hasCreated) return;
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ document: updatedDoc }),
+      });
+      if (res.status === 401) {
+        showToast("Session expired — please log in again", "error");
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Status update failed (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      setDoc(data.document);
+      showToast("Status updated", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Error updating status";
+      showToast(msg, "error");
+    }
+  };
+
   const handleExportPdf = async () => {
     await handleSave();
     setTimeout(() => {
@@ -334,9 +362,7 @@ export function EditorWorkspace({
 
           <select
             value={doc.status}
-            onChange={(e) =>
-              setDoc((prev) => ({ ...prev, status: e.target.value as DocumentStatus }))
-            }
+            onChange={(e) => handleStatusChange(e.target.value as DocumentStatus)}
             className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {STATUS_OPTIONS.map((opt) => (

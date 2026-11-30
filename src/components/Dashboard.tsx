@@ -18,7 +18,12 @@ import {
 } from "lucide-react";
 import { calculateDocumentTotals, formatCurrency } from "@/lib/calculations";
 import { formatDocNumber } from "@/lib/defaults";
-import type { CompanySettings, DocumentRecord, DocumentType } from "@/types/document";
+import type {
+  CompanySettings,
+  DocumentRecord,
+  DocumentStatus,
+  DocumentType,
+} from "@/types/document";
 
 interface DashboardProps {
   initialDocuments: DocumentRecord[];
@@ -81,6 +86,35 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
       if (res.ok) {
         setDocuments((prev) => prev.filter((d) => d.id !== id));
       }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleStatusChange = async (doc: DocumentRecord, newStatus: DocumentStatus) => {
+    setBusyId(doc.id);
+    const updatedDoc: DocumentRecord = { ...doc, status: newStatus };
+    setDocuments((prev) => prev.map((d) => (d.id === doc.id ? updatedDoc : d)));
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ document: updatedDoc }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
+      } else {
+        const data = await res.json();
+        setDocuments((prev) =>
+          prev.map((d) => (d.id === doc.id ? data.document : d))
+        );
+      }
+    } catch {
+      setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
     } finally {
       setBusyId(null);
     }
@@ -329,13 +363,24 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
                           {doc.issueDate}
                         </td>
                         <td className="py-3.5 px-4">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border capitalize ${
+                          <select
+                            value={doc.status}
+                            disabled={busyId === doc.id}
+                            onChange={(e) =>
+                              handleStatusChange(doc, e.target.value as DocumentStatus)
+                            }
+                            aria-label={`Status for ${doc.documentNumber}`}
+                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border capitalize cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                               STATUS_BADGE[doc.status] || STATUS_BADGE.draft
                             }`}
                           >
-                            {doc.status}
-                          </span>
+                            <option value="draft">Draft</option>
+                            <option value="sent">Sent</option>
+                            <option value="paid">Paid</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="declined">Declined</option>
+                            <option value="overdue">Overdue</option>
+                          </select>
                         </td>
                         <td className="py-3.5 px-4 text-right font-semibold text-slate-900 tabular-nums">
                           {formatCurrency(totals.grandTotal, doc.currency)}
