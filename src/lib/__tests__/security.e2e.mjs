@@ -7,7 +7,7 @@ async function run() {
   console.log(`Running comprehensive E2E & security suite against ${BASE_URL} ...`);
 
   // 1. Unauthenticated page routes must redirect to /login with security headers
-  for (const path of ["/", "/editor/new", "/settings"]) {
+  for (const path of ["/", "/editor/new", "/letters/editor/new", "/settings"]) {
     const res = await fetch(`${BASE_URL}${path}`, { redirect: "manual" });
     assert.equal(res.status, 307, `Expected 307 redirect for ${path}, got ${res.status}`);
     const location = res.headers.get("location") || "";
@@ -31,6 +31,12 @@ async function run() {
     ["PUT", "/api/settings"],
     ["POST", "/api/settings"],
     ["DELETE", "/api/settings"],
+    ["GET", "/api/letters"],
+    ["POST", "/api/letters"],
+    ["GET", "/api/letters/nonexistent"],
+    ["PUT", "/api/letters/nonexistent"],
+    ["PATCH", "/api/letters/nonexistent"],
+    ["DELETE", "/api/letters/nonexistent"],
   ]) {
     const res = await fetch(`${BASE_URL}${path}`, { method });
     assert.equal(res.status, 401, `Expected 401 for ${method} ${path}, got ${res.status}`);
@@ -241,7 +247,69 @@ async function run() {
     headers: { Cookie: cookiePair },
   });
   assert.equal(delClientRes.status, 200);
-  console.log("✔ Full authenticated E2E CRUD (invoice create/status-update/delete + client save/delete) verified");
+
+  // 6d. HR Letters E2E CRUD + XSS Stamp rejection
+  const validLetter = {
+    id: "ltr-e2e-1",
+    type: "salary-certificate",
+    status: "draft",
+    referenceNumber: "HR-E2E",
+    issueDate: "2026-11-30",
+    title: "SALARY CERTIFICATE",
+    recipientHeading: "To Whom It May Concern,",
+    subject: "Salary Confirmation",
+    body: "Sample body text.",
+    closing: "Sincerely,",
+    showDetailsTable: true,
+    detailsTableTitle: "Details",
+    detailsRows: [{ id: "r1", label: "Employee", value: "Jane Doe" }],
+    branding: validDocBase.branding,
+    from: validDocBase.from,
+    stamp: { enabled: false, imageDataUrl: "", size: 96, opacity: 0.9, position: "beside" },
+    signature: validDocBase.signature,
+    footerNote: "",
+    createdAt: "2026-11-30T00:00:00.000Z",
+    updatedAt: "2026-11-30T00:00:00.000Z",
+  };
+
+  const badStampRes = await fetch(`${BASE_URL}/api/letters`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookiePair },
+    body: JSON.stringify({
+      letter: {
+        ...validLetter,
+        stamp: {
+          ...validLetter.stamp,
+          enabled: true,
+          imageDataUrl: "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+",
+        },
+      },
+    }),
+  });
+  assert.equal(badStampRes.status, 400, "XSS SVG stamp must return 400");
+
+  const createLtrRes = await fetch(`${BASE_URL}/api/letters`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookiePair },
+    body: JSON.stringify({ letter: validLetter, incrementCounter: true }),
+  });
+  assert.equal(createLtrRes.status, 201);
+
+  const patchLtrRes = await fetch(`${BASE_URL}/api/letters/${validLetter.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookiePair },
+    body: JSON.stringify({ status: "signed" }),
+  });
+  assert.equal(patchLtrRes.status, 200);
+  const patchedLtr = await patchLtrRes.json();
+  assert.equal(patchedLtr.letter.status, "signed");
+
+  const delLtrRes = await fetch(`${BASE_URL}/api/letters/${validLetter.id}`, {
+    method: "DELETE",
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(delLtrRes.status, 200);
+  console.log("✔ Full authenticated E2E CRUD (invoices, HR letters, contacts, PATCH status) verified");
 
   // 7. Logout invalidates cookie
   const logoutRes = await fetch(`${BASE_URL}/api/auth/logout`, {

@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import {
   isValidId,
   isValidImageDataUrl,
+  isValidLetterStatus,
   validateClientInput,
   validateDocumentInput,
+  validateLetterInput,
   validateSettingsInput,
 } from "../validation.ts";
 import { createDocumentFromSettings, getDefaultSettings } from "../defaults.ts";
+import { createLetterFromSettings } from "../letterPresets.ts";
 
 describe("validation: image data URLs & IDs", () => {
   it("accepts empty strings, valid raster base64 data URLs, and clean static SVGs", () => {
@@ -101,5 +104,46 @@ describe("validation: clients, settings, and documents", () => {
       false
     );
     assert.equal(validateDocumentInput(doc, "../escape").ok, false);
+  });
+
+  it("validates HR letters, safe static SVG stamps, and rejects XSS stamps or invalid types", () => {
+    const settings = getDefaultSettings();
+    const letter = createLetterFromSettings("salary-certificate", settings);
+    assert.equal(validateLetterInput(letter).ok, true);
+    assert.equal(isValidLetterStatus("issued"), true);
+    assert.equal(isValidLetterStatus("bad"), false);
+
+    // Interchangeable types all validate
+    for (const type of ["salary-certificate", "noc", "offer-letter", "custom"] as const) {
+      assert.equal(validateLetterInput({ ...letter, type }).ok, true);
+    }
+
+    // Safe static SVG stamp accepted
+    const safeSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>'
+    ).toString("base64");
+    assert.equal(
+      validateLetterInput({
+        ...letter,
+        stamp: { ...letter.stamp, enabled: true, imageDataUrl: `data:image/svg+xml;base64,${safeSvg}` },
+      }).ok,
+      true
+    );
+
+    // XSS SVG stamp rejected
+    assert.equal(
+      validateLetterInput({
+        ...letter,
+        stamp: {
+          ...letter.stamp,
+          enabled: true,
+          imageDataUrl: "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+",
+        },
+      }).ok,
+      false
+    );
+
+    assert.equal(validateLetterInput({ ...letter, type: "unknown" }).ok, false);
+    assert.equal(validateLetterInput({ ...letter, status: "paid" }).ok, false);
   });
 });

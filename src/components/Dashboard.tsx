@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRightLeft,
+  Award,
   Copy,
   Download,
   Edit3,
@@ -18,16 +19,22 @@ import {
 } from "lucide-react";
 import { calculateDocumentTotals, formatCurrency } from "@/lib/calculations";
 import { formatDocNumber } from "@/lib/defaults";
+import { LETTER_PRESETS } from "@/lib/letterPresets";
 import type {
   CompanySettings,
   DocumentRecord,
   DocumentStatus,
   DocumentType,
+  LetterRecord,
+  LetterStatus,
+  LetterType,
 } from "@/types/document";
 
 interface DashboardProps {
   initialDocuments: DocumentRecord[];
+  initialLetters?: LetterRecord[];
   settings: CompanySettings;
+  initialSection?: "billing" | "letters";
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -37,12 +44,23 @@ const STATUS_BADGE: Record<string, string> = {
   accepted: "bg-emerald-50 text-emerald-700 border-emerald-200",
   declined: "bg-rose-50 text-rose-700 border-rose-200",
   overdue: "bg-amber-50 text-amber-800 border-amber-200",
+  issued: "bg-blue-50 text-blue-700 border-blue-200",
+  signed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  archived: "bg-slate-100 text-slate-500 border-slate-200",
 };
 
-export function Dashboard({ initialDocuments, settings }: DashboardProps) {
+export function Dashboard({
+  initialDocuments,
+  initialLetters = [],
+  settings,
+  initialSection = "billing",
+}: DashboardProps) {
   const router = useRouter();
+  const [section, setSection] = useState<"billing" | "letters">(initialSection);
   const [documents, setDocuments] = useState<DocumentRecord[]>(initialDocuments);
+  const [letters, setLetters] = useState<LetterRecord[]>(initialLetters);
   const [typeFilter, setTypeFilter] = useState<"all" | DocumentType>("all");
+  const [letterTypeFilter, setLetterTypeFilter] = useState<"all" | LetterType>("all");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -64,6 +82,21 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
       return true;
     });
   }, [documents, typeFilter, search]);
+
+  const filteredLetters = useMemo(() => {
+    return letters.filter((l) => {
+      if (letterTypeFilter !== "all" && l.type !== letterTypeFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchRef = l.referenceNumber.toLowerCase().includes(q);
+        const matchTitle = l.title.toLowerCase().includes(q);
+        const matchSubj = l.subject.toLowerCase().includes(q);
+        const matchRecip = l.recipientHeading.toLowerCase().includes(q);
+        if (!matchRef && !matchTitle && !matchSubj && !matchRecip) return false;
+      }
+      return true;
+    });
+  }, [letters, letterTypeFilter, search]);
 
   const stats = useMemo(() => {
     let totalInvoiced = 0;
@@ -212,6 +245,94 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
     }
   };
 
+  const handleLetterStatusChange = async (
+    letter: LetterRecord,
+    newStatus: LetterStatus
+  ) => {
+    setBusyId(letter.id);
+    const optimistic: LetterRecord = { ...letter, status: newStatus };
+    setLetters((prev) => prev.map((l) => (l.id === letter.id ? optimistic : l)));
+    try {
+      const res = await fetch(`/api/letters/${letter.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setLetters((prev) => prev.map((l) => (l.id === letter.id ? letter : l)));
+        showError(errData.error || `Failed to update letter status (HTTP ${res.status})`);
+      } else {
+        const data = await res.json();
+        setLetters((prev) =>
+          prev.map((l) => (l.id === letter.id ? data.letter : l))
+        );
+      }
+    } catch {
+      setLetters((prev) => prev.map((l) => (l.id === letter.id ? letter : l)));
+      showError("Network error while updating letter status");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDuplicateLetter = async (letter: LetterRecord) => {
+    setBusyId(letter.id);
+    try {
+      const copy: LetterRecord = {
+        ...letter,
+        id: `ltr-${crypto.randomUUID()}`,
+        status: "draft",
+        referenceNumber: `${letter.referenceNumber}-COPY`,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      const res = await fetch("/api/letters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ letter: copy, incrementCounter: false }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        showError("Failed to duplicate letter");
+        return;
+      }
+      const data = await res.json();
+      setLetters((prev) => [data.letter, ...prev]);
+    } catch {
+      showError("Network error while duplicating letter");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteLetter = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/letters/${id}`, { method: "DELETE" });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        showError("Failed to delete letter");
+        return;
+      }
+      setLetters((prev) => prev.filter((l) => l.id !== id));
+    } catch {
+      showError("Network error while deleting letter");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Header */}
@@ -236,6 +357,14 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
             >
               <Settings className="w-4 h-4 text-slate-500" />
               <span className="hidden sm:inline">Brand & Clients</span>
+            </Link>
+
+            <Link
+              href="/letters/editor/new?type=salary-certificate"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition"
+            >
+              <Award className="w-4 h-4" />
+              <span className="hidden md:inline">New Letter</span>
             </Link>
 
             <Link
@@ -307,6 +436,37 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
           </div>
         </div>
 
+        {/* Top Section Switcher: Invoices & Quotes vs HR Letters & Certificates */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="inline-flex gap-2">
+            <button
+              type="button"
+              onClick={() => setSection("billing")}
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${
+                section === "billing"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              Invoices & Quotations ({documents.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection("letters")}
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition inline-flex items-center gap-1.5 ${
+                section === "letters"
+                  ? "bg-teal-700 text-white shadow-sm"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Award className="w-4 h-4" />
+              Letters & Certificates ({letters.length})
+            </button>
+          </div>
+        </div>
+
+        {section === "billing" ? (
+          <>
         {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 shadow-sm self-start">
@@ -478,6 +638,213 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
             </div>
           )}
         </div>
+          </>
+        ) : (
+          <div className="space-y-5">
+            {/* Quick Create HR Letters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  type: "salary-certificate",
+                  title: "Salary Certificate",
+                  desc: "Employment & salary confirmation",
+                },
+                {
+                  type: "noc",
+                  title: "NOC",
+                  desc: "No Objection Certificate",
+                },
+                {
+                  type: "offer-letter",
+                  title: "Offer Letter",
+                  desc: "Candidate employment offer",
+                },
+                {
+                  type: "custom",
+                  title: "Custom Letter",
+                  desc: "Blank official letterhead",
+                },
+              ].map((item) => (
+                <Link
+                  key={item.type}
+                  href={`/letters/editor/new?type=${item.type}`}
+                  className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-400 hover:shadow-md transition group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-900 group-hover:text-teal-700">
+                      + {item.title}
+                    </span>
+                    <Award className="w-4 h-4 text-teal-600" />
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">{item.desc}</p>
+                </Link>
+              ))}
+            </div>
+
+            {/* Letter Filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="inline-flex flex-wrap bg-white border border-slate-200 rounded-xl p-1 shadow-sm self-start">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "salary-certificate", label: "Salary Cert" },
+                    { id: "noc", label: "NOC" },
+                    { id: "offer-letter", label: "Offer Letter" },
+                    { id: "custom", label: "Custom" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setLetterTypeFilter(t.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      letterTypeFilter === t.id
+                        ? "bg-teal-700 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by ref #, title, subject..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+            </div>
+
+            {/* Letters Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              {filteredLetters.length === 0 ? (
+                <div className="py-16 text-center px-4">
+                  <Award className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    No letters or certificates yet
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Pick Salary Certificate, NOC, Offer Letter, or Custom Letter above to create one.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th className="py-3.5 px-5">Reference</th>
+                        <th className="py-3.5 px-4">Title & Subject</th>
+                        <th className="py-3.5 px-4">Date</th>
+                        <th className="py-3.5 px-4">Status</th>
+                        <th className="py-3.5 px-5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredLetters.map((ltr) => {
+                        const preset =
+                          LETTER_PRESETS[ltr.type] || LETTER_PRESETS.custom;
+                        return (
+                          <tr
+                            key={ltr.id}
+                            className="hover:bg-slate-50/70 transition group"
+                          >
+                            <td className="py-3.5 px-5">
+                              <Link
+                                href={`/letters/editor/${ltr.id}`}
+                                className="flex items-center gap-2.5"
+                              >
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700">
+                                  {preset.shortCode}
+                                </span>
+                                <span className="font-mono font-semibold text-slate-900 group-hover:text-teal-700 transition">
+                                  {ltr.referenceNumber}
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-900">
+                                {ltr.title}
+                              </div>
+                              {ltr.subject && (
+                                <div className="text-xs text-slate-400 truncate max-w-md">
+                                  {ltr.subject}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-xs text-slate-600 font-mono">
+                              {ltr.issueDate}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <select
+                                value={ltr.status}
+                                disabled={busyId === ltr.id}
+                                onChange={(e) =>
+                                  handleLetterStatusChange(
+                                    ltr,
+                                    e.target.value as LetterStatus
+                                  )
+                                }
+                                aria-label={`Status for ${ltr.referenceNumber}`}
+                                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border capitalize cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500 ${
+                                  STATUS_BADGE[ltr.status] || STATUS_BADGE.draft
+                                }`}
+                              >
+                                <option value="draft">Draft</option>
+                                <option value="issued">Issued</option>
+                                <option value="signed">Signed</option>
+                                <option value="archived">Archived</option>
+                              </select>
+                            </td>
+                            <td className="py-3.5 px-5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <Link
+                                  href={`/letters/editor/${ltr.id}`}
+                                  title="Edit Letter"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </Link>
+                                <Link
+                                  href={`/letters/editor/${ltr.id}?print=1`}
+                                  title="Save as PDF"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                                >
+                                  <Download className="w-4 h-4" />
+                                </Link>
+                                <button
+                                  type="button"
+                                  disabled={busyId === ltr.id}
+                                  onClick={() => handleDuplicateLetter(ltr)}
+                                  title="Duplicate"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+                                >
+                                  <Copy className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === ltr.id}
+                                  onClick={() => handleDeleteLetter(ltr.id)}
+                                  title="Delete"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );

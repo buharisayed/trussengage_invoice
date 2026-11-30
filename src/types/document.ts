@@ -111,6 +111,8 @@ export interface CompanySettings {
   from: PartyDetails;
   logoDataUrl: string;
   logoSize: number;
+  stampDataUrl?: string;
+  stampSize?: number;
   accentColor: string;
   templateId: TemplateId;
   fontStyle: FontStyle;
@@ -119,17 +121,61 @@ export interface CompanySettings {
   defaultTaxPercent: number;
   invoicePrefix: string;
   quotationPrefix: string;
+  letterPrefix?: string;
   nextInvoiceNumber: number;
   nextQuotationNumber: number;
+  nextLetterNumber?: number;
   defaultNotes: string;
   defaultTerms: string;
   defaultPaymentDetails: string;
   signature: SignatureConfig;
 }
 
+export type LetterType = "salary-certificate" | "noc" | "offer-letter" | "custom";
+
+export type LetterStatus = "draft" | "issued" | "signed" | "archived";
+
+export interface StampConfig {
+  enabled: boolean;
+  imageDataUrl: string;
+  size: number; // px (e.g. 64 - 160)
+  opacity: number; // 0.3 - 1
+  position: "beside" | "overlap";
+}
+
+export interface LetterDetailRow {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface LetterRecord {
+  id: string;
+  type: LetterType;
+  status: LetterStatus;
+  referenceNumber: string;
+  issueDate: string;
+  title: string;
+  recipientHeading: string;
+  subject: string;
+  body: string;
+  closing: string;
+  showDetailsTable: boolean;
+  detailsTableTitle: string;
+  detailsRows: LetterDetailRow[];
+  branding: DocumentBranding;
+  from: PartyDetails;
+  stamp: StampConfig;
+  signature: SignatureConfig;
+  footerNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabaseSchema {
   settings: CompanySettings;
   clients: ClientRecord[];
   documents: DocumentRecord[];
+  letters?: LetterRecord[];
 }
 

@@ -6,9 +6,14 @@ import type {
   DocumentType,
   DiscountMode,
   FontStyle,
+  LetterDetailRow,
+  LetterRecord,
+  LetterStatus,
+  LetterType,
   LineItem,
   PartyDetails,
   SignatureConfig,
+  StampConfig,
   TaxMode,
   TemplateId,
 } from "@/types/document";
@@ -47,6 +52,19 @@ const VALID_TEMPLATES = new Set<TemplateId>([
 const VALID_FONTS = new Set<FontStyle>(["sans", "serif", "mono-accent"]);
 const VALID_TAX_MODES = new Set<TaxMode>(["per-item", "overall", "none"]);
 const VALID_DISCOUNT_MODES = new Set<DiscountMode>(["percent", "fixed"]);
+const VALID_LETTER_TYPES = new Set<LetterType>([
+  "salary-certificate",
+  "noc",
+  "offer-letter",
+  "custom",
+]);
+const VALID_LETTER_STATUSES = new Set<LetterStatus>([
+  "draft",
+  "issued",
+  "signed",
+  "archived",
+]);
+const VALID_STAMP_POSITIONS = new Set<StampConfig["position"]>(["beside", "overlap"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -87,6 +105,10 @@ export function isValidImageDataUrl(value: unknown): boolean {
 
 export function isValidStatus(value: unknown): value is DocumentStatus {
   return VALID_STATUSES.has(value as DocumentStatus);
+}
+
+export function isValidLetterStatus(value: unknown): value is LetterStatus {
+  return VALID_LETTER_STATUSES.has(value as LetterStatus);
 }
 
 export function isValidId(value: unknown): value is string {
@@ -174,7 +196,14 @@ export function validateSettingsInput(
   if (!isValidImageDataUrl(logoDataUrl)) {
     return {
       ok: false,
-      error: "Invalid logo image format. Only PNG, JPEG, WebP, or GIF data URLs under 1.5MB are allowed.",
+      error: "Invalid logo image format. Only PNG, JPEG, WebP, GIF, or static SVG data URLs under 1.5MB are allowed.",
+    };
+  }
+  const stampDataUrl = typeof raw.stampDataUrl === "string" ? raw.stampDataUrl : "";
+  if (!isValidImageDataUrl(stampDataUrl)) {
+    return {
+      ok: false,
+      error: "Invalid company stamp image format. Only PNG, JPEG, WebP, GIF, or static SVG data URLs under 1.5MB are allowed.",
     };
   }
   const accentColor =
@@ -197,6 +226,8 @@ export function validateSettingsInput(
       from: sanitizeParty(raw.from),
       logoDataUrl,
       logoSize: cleanNum(raw.logoSize, 20, 160),
+      stampDataUrl,
+      stampSize: cleanNum(raw.stampSize ?? 96, 40, 200),
       accentColor,
       templateId,
       fontStyle,
@@ -205,8 +236,10 @@ export function validateSettingsInput(
       defaultTaxPercent: cleanNum(raw.defaultTaxPercent, 0, 100),
       invoicePrefix: cleanStr(raw.invoicePrefix, 20),
       quotationPrefix: cleanStr(raw.quotationPrefix, 20),
+      letterPrefix: cleanStr(raw.letterPrefix ?? "HR-", 20),
       nextInvoiceNumber: Math.floor(cleanNum(raw.nextInvoiceNumber, 1, 999_999_999)),
       nextQuotationNumber: Math.floor(cleanNum(raw.nextQuotationNumber, 1, 999_999_999)),
+      nextLetterNumber: Math.floor(cleanNum(raw.nextLetterNumber ?? 1001, 1, 999_999_999)),
       defaultNotes: cleanStr(raw.defaultNotes, 2000),
       defaultTerms: cleanStr(raw.defaultTerms, 4000),
       defaultPaymentDetails: cleanStr(raw.defaultPaymentDetails, 2000),
@@ -351,6 +384,126 @@ export function validateDocumentInput(
       paymentDetails: cleanStr(raw.paymentDetails, 2000),
       signature: sig.data,
       convertedFromId: isValidId(raw.convertedFromId) ? raw.convertedFromId : undefined,
+      createdAt,
+      updatedAt: now,
+    },
+  };
+}
+
+export function validateLetterInput(
+  raw: unknown,
+  overrideId?: string
+): { ok: true; data: LetterRecord } | { ok: false; error: string } {
+  if (!isRecord(raw)) {
+    return { ok: false, error: "Letter payload must be an object" };
+  }
+
+  const id = overrideId ?? raw.id;
+  if (!isValidId(id)) {
+    return { ok: false, error: "Invalid letter ID format" };
+  }
+
+  if (!VALID_LETTER_TYPES.has(raw.type as LetterType)) {
+    return { ok: false, error: "Invalid letter type" };
+  }
+  const type = raw.type as LetterType;
+
+  if (!VALID_LETTER_STATUSES.has(raw.status as LetterStatus)) {
+    return { ok: false, error: "Invalid letter status" };
+  }
+  const status = raw.status as LetterStatus;
+
+  const brandingRaw = isRecord(raw.branding) ? raw.branding : {};
+  const logoDataUrl =
+    typeof brandingRaw.logoDataUrl === "string" ? brandingRaw.logoDataUrl : "";
+  if (!isValidImageDataUrl(logoDataUrl)) {
+    return {
+      ok: false,
+      error: "Invalid logo image format. Only PNG, JPEG, WebP, GIF, or static SVG data URLs under 1.5MB are allowed.",
+    };
+  }
+  const accentColor =
+    typeof brandingRaw.accentColor === "string" &&
+    HEX_COLOR_REGEX.test(brandingRaw.accentColor)
+      ? brandingRaw.accentColor
+      : "#2563eb";
+  const templateId = VALID_TEMPLATES.has(brandingRaw.templateId as TemplateId)
+    ? (brandingRaw.templateId as TemplateId)
+    : "modern-minimal";
+  const fontStyle = VALID_FONTS.has(brandingRaw.fontStyle as FontStyle)
+    ? (brandingRaw.fontStyle as FontStyle)
+    : "sans";
+
+  const stampRaw = isRecord(raw.stamp) ? raw.stamp : {};
+  const stampImageDataUrl =
+    typeof stampRaw.imageDataUrl === "string" ? stampRaw.imageDataUrl : "";
+  if (!isValidImageDataUrl(stampImageDataUrl)) {
+    return {
+      ok: false,
+      error: "Invalid stamp image format. Only PNG, JPEG, WebP, GIF, or static SVG data URLs under 1.5MB are allowed.",
+    };
+  }
+  const stampPosition = VALID_STAMP_POSITIONS.has(
+    stampRaw.position as StampConfig["position"]
+  )
+    ? (stampRaw.position as StampConfig["position"])
+    : "beside";
+
+  const sig = validateSignature(raw.signature);
+  if (!sig.ok) return sig;
+
+  const rawRows = Array.isArray(raw.detailsRows) ? raw.detailsRows : [];
+  if (rawRows.length > 50) {
+    return { ok: false, error: "Too many detail rows (max 50)" };
+  }
+  const detailsRows: LetterDetailRow[] = rawRows.map((rowRaw, index) => {
+    const r = isRecord(rowRaw) ? rowRaw : {};
+    return {
+      id: isValidId(r.id) ? r.id : `row-${index + 1}`,
+      label: cleanStr(r.label, 120),
+      value: cleanStr(r.value, 400),
+    };
+  });
+
+  const now = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && !Number.isNaN(Date.parse(raw.createdAt))
+      ? raw.createdAt
+      : now;
+
+  return {
+    ok: true,
+    data: {
+      id,
+      type,
+      status,
+      referenceNumber: cleanStr(raw.referenceNumber, 64),
+      issueDate: cleanStr(raw.issueDate, 32),
+      title: cleanStr(raw.title, 120) || "OFFICIAL LETTER",
+      recipientHeading: cleanStr(raw.recipientHeading, 500),
+      subject: cleanStr(raw.subject, 300),
+      body: cleanStr(raw.body, 20_000),
+      closing: cleanStr(raw.closing, 200),
+      showDetailsTable: Boolean(raw.showDetailsTable),
+      detailsTableTitle: cleanStr(raw.detailsTableTitle, 150),
+      detailsRows,
+      branding: {
+        logoDataUrl,
+        logoSize: cleanNum(brandingRaw.logoSize, 20, 160),
+        accentColor,
+        templateId,
+        fontStyle,
+      },
+      from: sanitizeParty(raw.from),
+      stamp: {
+        enabled: Boolean(stampRaw.enabled),
+        imageDataUrl: stampImageDataUrl,
+        size: cleanNum(stampRaw.size ?? 96, 40, 200),
+        opacity: cleanNum(stampRaw.opacity ?? 0.9, 0.2, 1),
+        position: stampPosition,
+      },
+      signature: sig.data,
+      footerNote: cleanStr(raw.footerNote, 1000),
       createdAt,
       updatedAt: now,
     },

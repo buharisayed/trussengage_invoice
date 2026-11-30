@@ -6,17 +6,23 @@ import path from "node:path";
 import {
   deleteClientById,
   deleteDocumentById,
+  deleteLetterById,
   getDashboardData,
   getDocumentById,
+  getLetterById,
   getSettingsAndClients,
   getStorageMode,
   listDocuments,
+  listLetters,
   toIsoTimestamp,
+  updateLetterStatus,
   updateSettings,
   upsertClient,
   upsertDocument,
+  upsertLetter,
 } from "../storage.ts";
 import { createDocumentFromSettings, getDefaultSettings } from "../defaults.ts";
+import { createLetterFromSettings } from "../letterPresets.ts";
 
 describe("storage integration (isolated local mode)", () => {
   let tmpDir: string;
@@ -110,5 +116,39 @@ describe("storage integration (isolated local mode)", () => {
       clientsAfterDel.some((c) => c.id === "client-int-1"),
       false
     );
+  });
+
+  it("performs full HR letter CRUD, interchangeable type update, status patch, and counter increment", async () => {
+    const { settings } = await getSettingsAndClients();
+    const startNum = settings.nextLetterNumber ?? 1001;
+
+    const letter = createLetterFromSettings("noc", settings);
+    letter.subject = "NOC for Schengen Visa";
+    const created = await upsertLetter(letter, true);
+    assert.equal(created.type, "noc");
+
+    const afterCreate = await getSettingsAndClients();
+    assert.equal(afterCreate.settings.nextLetterNumber, startNum + 1);
+
+    // Interchangeable type switch + update
+    const updated = await upsertLetter(
+      { ...created, type: "offer-letter", title: "OFFER OF EMPLOYMENT" },
+      false
+    );
+    assert.equal(updated.type, "offer-letter");
+
+    // Lightweight status patch
+    const patched = await updateLetterStatus(created.id, "signed");
+    assert.ok(patched);
+    assert.equal(patched.status, "signed");
+
+    const fetched = await getLetterById(created.id);
+    assert.equal(fetched?.status, "signed");
+
+    const allLetters = await listLetters();
+    assert.ok(allLetters.some((l) => l.id === created.id));
+
+    assert.equal(await deleteLetterById(created.id), true);
+    assert.equal(await getLetterById(created.id), undefined);
   });
 });

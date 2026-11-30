@@ -7,6 +7,8 @@ import type {
   DatabaseSchema,
   DocumentRecord,
   DocumentStatus,
+  LetterRecord,
+  LetterStatus,
 } from "@/types/document";
 import { getDefaultSettings } from "./defaults.ts";
 
@@ -154,7 +156,23 @@ function createSeedDatabase(): DatabaseSchema {
     settings,
     clients: [sampleClient],
     documents: [sampleInvoice, sampleQuote],
+    letters: [],
   };
+}
+
+async function ensureLettersTable() {
+  const sql = getSql();
+  await sql`
+    CREATE TABLE IF NOT EXISTS letters (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      reference_number TEXT NOT NULL,
+      data JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
 }
 
 async function ensureNeonSchema() {
@@ -189,6 +207,8 @@ async function ensureNeonSchema() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+
+  await ensureLettersTable();
 
   const existingSettings = await sql`SELECT id FROM app_settings WHERE id = 'default'`;
   if (existingSettings.length === 0) {
@@ -253,6 +273,7 @@ function writeLocalDatabase(db: DatabaseSchema): void {
 // Public async storage API
 export async function getDashboardData(): Promise<{
   documents: DocumentRecord[];
+  letters: LetterRecord[];
   settings: CompanySettings;
 }> {
   if (getStorageMode() === "neon") {
@@ -261,19 +282,26 @@ export async function getDashboardData(): Promise<{
       const rows = await sql`
         SELECT
           (SELECT COALESCE(json_agg(data ORDER BY updated_at DESC), '[]'::json) FROM documents) AS documents,
+          (SELECT COALESCE(json_agg(data ORDER BY updated_at DESC), '[]'::json) FROM letters) AS letters,
           (SELECT data FROM app_settings WHERE id = 'default' LIMIT 1) AS settings
       `;
       const row = rows[0] as
-        | { documents?: DocumentRecord[]; settings?: CompanySettings | null }
+        | {
+            documents?: DocumentRecord[];
+            letters?: LetterRecord[];
+            settings?: CompanySettings | null;
+          }
         | undefined;
       return {
         documents: row?.documents ?? [],
+        letters: row?.letters ?? [],
         settings: row?.settings ?? getDefaultSettings(),
       };
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === "42P01") {
         await ensureNeonSchema();
+        await ensureLettersTable();
         return getDashboardData();
       }
       throw err;
@@ -284,7 +312,10 @@ export async function getDashboardData(): Promise<{
   const documents = [...db.documents].sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
   );
-  return { documents, settings: db.settings };
+  const letters = [...(db.letters ?? [])].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+  return { documents, letters, settings: db.settings };
 }
 
 export async function listDocuments(): Promise<DocumentRecord[]> {
@@ -603,4 +634,194 @@ export async function deleteClientById(id: string): Promise<ClientRecord[]> {
   db.clients = db.clients.filter((c) => c.id !== id);
   writeLocalDatabase(db);
   return db.clients;
+}
+
+// HR Letters & Certificates storage API
+export async function listLetters(): Promise<LetterRecord[]> {
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const rows = await sql`SELECT data FROM letters ORDER BY updated_at DESC`;
+      return rows.map((r) => r.data as LetterRecord);
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureLettersTable();
+        return listLetters();
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  return [...(db.letters ?? [])].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+export async function getLetterById(id: string): Promise<LetterRecord | undefined> {
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const rows = await sql`SELECT data FROM letters WHERE id = ${id}`;
+      return rows[0]?.data as LetterRecord | undefined;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureLettersTable();
+        return getLetterById(id);
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  return (db.letters ?? []).find((l) => l.id === id);
+}
+
+export async function upsertLetter(
+  letter: LetterRecord,
+  incrementCounter = false
+): Promise<LetterRecord> {
+  const now = new Date().toISOString();
+
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const existing = await sql`SELECT created_at FROM letters WHERE id = ${letter.id}`;
+      const isNew = existing.length === 0;
+      const record: LetterRecord = {
+        ...letter,
+        createdAt: isNew
+          ? toIsoTimestamp(letter.createdAt, now)
+          : toIsoTimestamp(existing[0].created_at, now),
+        updatedAt: now,
+      };
+
+      await sql`
+        INSERT INTO letters (id, type, status, reference_number, data, created_at, updated_at)
+        VALUES (
+          ${record.id},
+          ${record.type},
+          ${record.status},
+          ${record.referenceNumber},
+          ${JSON.stringify(record)}::jsonb,
+          ${record.createdAt}::timestamptz,
+          ${record.updatedAt}::timestamptz
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          type = EXCLUDED.type,
+          status = EXCLUDED.status,
+          reference_number = EXCLUDED.reference_number,
+          data = EXCLUDED.data,
+          updated_at = EXCLUDED.updated_at
+      `;
+
+      if (isNew && incrementCounter) {
+        const { settings } = await getSettingsAndClients();
+        settings.nextLetterNumber = (settings.nextLetterNumber ?? 1001) + 1;
+        await updateSettings(settings);
+      }
+
+      return record;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureLettersTable();
+        return upsertLetter(letter, incrementCounter);
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  const letters = db.letters ?? [];
+  const idx = letters.findIndex((l) => l.id === letter.id);
+  const record: LetterRecord = {
+    ...letter,
+    updatedAt: now,
+    createdAt: idx >= 0 ? letters[idx].createdAt : letter.createdAt || now,
+  };
+
+  if (idx >= 0) {
+    letters[idx] = record;
+  } else {
+    letters.unshift(record);
+    if (incrementCounter) {
+      db.settings.nextLetterNumber = (db.settings.nextLetterNumber ?? 1001) + 1;
+    }
+  }
+  db.letters = letters;
+  writeLocalDatabase(db);
+  return record;
+}
+
+export async function updateLetterStatus(
+  id: string,
+  status: LetterStatus
+): Promise<LetterRecord | undefined> {
+  const now = new Date().toISOString();
+
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const rows = await sql`
+        UPDATE letters
+        SET
+          status = ${status},
+          data = jsonb_set(
+            jsonb_set(data, '{status}', to_jsonb(${status}::text)),
+            '{updatedAt}',
+            to_jsonb(${now}::text)
+          ),
+          updated_at = ${now}::timestamptz
+        WHERE id = ${id}
+        RETURNING data
+      `;
+      return rows[0]?.data as LetterRecord | undefined;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureLettersTable();
+        return updateLetterStatus(id, status);
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  const letters = db.letters ?? [];
+  const idx = letters.findIndex((l) => l.id === id);
+  if (idx < 0) return undefined;
+  const updated: LetterRecord = {
+    ...letters[idx],
+    status,
+    updatedAt: now,
+  };
+  letters[idx] = updated;
+  db.letters = letters;
+  writeLocalDatabase(db);
+  return updated;
+}
+
+export async function deleteLetterById(id: string): Promise<boolean> {
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const rows = await sql`DELETE FROM letters WHERE id = ${id} RETURNING id`;
+      return rows.length > 0;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureLettersTable();
+        return deleteLetterById(id);
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  const letters = db.letters ?? [];
+  const before = letters.length;
+  db.letters = letters.filter((l) => l.id !== id);
+  if (db.letters.length !== before) {
+    writeLocalDatabase(db);
+    return true;
+  }
+  return false;
 }
