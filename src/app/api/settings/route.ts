@@ -5,7 +5,7 @@ import {
   updateSettings,
   upsertClient,
 } from "@/lib/storage";
-import type { ClientRecord, CompanySettings } from "@/types/document";
+import { isValidId, validateClientInput, validateSettingsInput } from "@/lib/validation";
 
 export async function GET() {
   try {
@@ -19,13 +19,17 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const body = (await request.json()) as { settings: CompanySettings };
-    if (!body?.settings) {
-      return NextResponse.json({ error: "Invalid settings payload" }, { status: 400 });
+    const body = (await request.json()) as { settings?: unknown };
+    const validated = validateSettingsInput(body?.settings);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
-    const saved = await updateSettings(body.settings);
+    const saved = await updateSettings(validated.data);
     return NextResponse.json({ settings: saved });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Malformed JSON body" }, { status: 400 });
+    }
     console.error("Failed to update settings:", error);
     return NextResponse.json({ error: "Failed to update settings" }, { status: 500 });
   }
@@ -33,18 +37,17 @@ export async function PUT(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { client: ClientRecord };
-    if (!body?.client?.name) {
-      return NextResponse.json({ error: "Client name is required" }, { status: 400 });
+    const body = (await request.json()) as { client?: unknown };
+    const validated = validateClientInput(body?.client);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
-    const client: ClientRecord = {
-      ...body.client,
-      id: body.client.id || `client-${Date.now()}`,
-      createdAt: body.client.createdAt || new Date().toISOString(),
-    };
-    const clients = await upsertClient(client);
-    return NextResponse.json({ clients, client }, { status: 201 });
+    const clients = await upsertClient(validated.data);
+    return NextResponse.json({ clients, client: validated.data }, { status: 201 });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Malformed JSON body" }, { status: 400 });
+    }
     console.error("Failed to save client:", error);
     return NextResponse.json({ error: "Failed to save client" }, { status: 500 });
   }
@@ -54,8 +57,8 @@ export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const clientId = searchParams.get("clientId");
-    if (!clientId) {
-      return NextResponse.json({ error: "clientId is required" }, { status: 400 });
+    if (!isValidId(clientId)) {
+      return NextResponse.json({ error: "Valid clientId is required" }, { status: 400 });
     }
     const clients = await deleteClientById(clientId);
     return NextResponse.json({ clients });

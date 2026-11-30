@@ -1,0 +1,97 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  isValidId,
+  isValidImageDataUrl,
+  validateClientInput,
+  validateDocumentInput,
+  validateSettingsInput,
+} from "../validation.ts";
+import { createDocumentFromSettings, getDefaultSettings } from "../defaults.ts";
+
+describe("validation: image data URLs & IDs", () => {
+  it("accepts empty strings and valid raster base64 data URLs", () => {
+    assert.equal(isValidImageDataUrl(""), true);
+    assert.equal(isValidImageDataUrl("data:image/png;base64,iVBORw0KGgo="), true);
+    assert.equal(isValidImageDataUrl("data:image/jpeg;base64,/9j/4AAQ"), true);
+    assert.equal(isValidImageDataUrl("data:image/webp;base64,UklGRh4="), true);
+  });
+
+  it("rejects SVG XSS payloads, javascript: URIs, and external URLs (SSRF)", () => {
+    assert.equal(
+      isValidImageDataUrl("data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"),
+      false
+    );
+    assert.equal(isValidImageDataUrl("javascript:alert(1)"), false);
+    assert.equal(isValidImageDataUrl("http://169.254.169.254/latest/meta-data/"), false);
+    assert.equal(isValidImageDataUrl("https://evil.example/tracker.png"), false);
+    assert.equal(
+      isValidImageDataUrl("data:image/png;base64," + "A".repeat(2_100_000)),
+      false
+    );
+  });
+
+  it("validates safe IDs and rejects path traversal / SQLi characters", () => {
+    assert.equal(isValidId("doc-123_abc"), true);
+    assert.equal(isValidId("../etc/passwd"), false);
+    assert.equal(isValidId("1'; DROP TABLE documents;--"), false);
+    assert.equal(isValidId(""), false);
+    assert.equal(isValidId("a".repeat(200)), false);
+  });
+});
+
+describe("validation: clients, settings, and documents", () => {
+  it("validates clients and rejects missing names or invalid IDs", () => {
+    const ok = validateClientInput({ name: "  Acme Ltd  ", email: "a@b.com" });
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.data.name, "Acme Ltd");
+      assert.ok(ok.data.id.startsWith("client-"));
+    }
+
+    assert.equal(validateClientInput({ name: "   " }).ok, false);
+    assert.equal(validateClientInput({ id: "../bad", name: "Acme" }).ok, false);
+    assert.equal(validateClientInput(null).ok, false);
+  });
+
+  it("validates settings and rejects unsafe logo/signature URLs", () => {
+    const base = getDefaultSettings();
+    assert.equal(validateSettingsInput(base).ok, true);
+
+    const badLogo = validateSettingsInput({
+      ...base,
+      logoDataUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+    });
+    assert.equal(badLogo.ok, false);
+
+    const badSig = validateSettingsInput({
+      ...base,
+      signature: { ...base.signature, imageDataUrl: "javascript:alert(1)" },
+    });
+    assert.equal(badSig.ok, false);
+
+    // Invalid hex color falls back safely to default accent
+    const badColor = validateSettingsInput({ ...base, accentColor: "red; background:url(x)" });
+    assert.equal(badColor.ok, true);
+    if (badColor.ok) {
+      assert.equal(badColor.data.accentColor, "#2563eb");
+    }
+  });
+
+  it("validates documents and rejects invalid types, statuses, empty items, and unsafe images", () => {
+    const doc = createDocumentFromSettings("invoice", getDefaultSettings());
+    assert.equal(validateDocumentInput(doc).ok, true);
+
+    assert.equal(validateDocumentInput({ ...doc, type: "hacked" }).ok, false);
+    assert.equal(validateDocumentInput({ ...doc, status: "admin" }).ok, false);
+    assert.equal(validateDocumentInput({ ...doc, items: [] }).ok, false);
+    assert.equal(
+      validateDocumentInput({
+        ...doc,
+        branding: { ...doc.branding, logoDataUrl: "https://attacker.com/x.png" },
+      }).ok,
+      false
+    );
+    assert.equal(validateDocumentInput(doc, "../escape").ok, false);
+  });
+});

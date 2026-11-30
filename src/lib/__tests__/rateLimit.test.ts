@@ -31,4 +31,13 @@ describe("SlidingWindowRateLimiter", () => {
     limiter.reset("9.9.9.9");
     assert.equal(limiter.check("9.9.9.9", t0 + 10).allowed, true);
   });
+
+  it("prunes entries to stay bounded under maxKeys (memory DoS protection)", () => {
+    const limiter = new SlidingWindowRateLimiter(5, 60_000, 10);
+    const t0 = 2_000_000;
+    for (let i = 0; i < 25; i++) {
+      limiter.recordFailure(`10.0.0.${i}`, t0 + i);
+    }
+    assert.ok(limiter.size <= 10, `Expected size <= 10, got ${limiter.size}`);
+  });
 });

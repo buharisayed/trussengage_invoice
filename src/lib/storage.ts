@@ -7,10 +7,12 @@ import type {
   DatabaseSchema,
   DocumentRecord,
 } from "@/types/document";
-import { getDefaultSettings } from "@/lib/defaults";
+import { getDefaultSettings } from "./defaults.ts";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "db.json");
+function getLocalPaths() {
+  const dir = process.env.LOCAL_DATA_DIR || path.join(process.cwd(), "data");
+  return { dir, dbPath: path.join(dir, "db.json") };
+}
 
 export function getStorageMode(): "neon" | "local" {
   return process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0
@@ -211,23 +213,27 @@ async function ensureNeonSchema() {
 
 // Local JSON fallback helpers
 function readLocalDatabase(): DatabaseSchema {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  const { dir, dbPath } = getLocalPaths();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
-  if (!fs.existsSync(DB_PATH)) {
+  if (!fs.existsSync(dbPath)) {
     const seed = createSeedDatabase();
-    fs.writeFileSync(DB_PATH, JSON.stringify(seed, null, 2), "utf-8");
+    fs.writeFileSync(dbPath, JSON.stringify(seed, null, 2), "utf-8");
     return seed;
   }
-  const raw = fs.readFileSync(DB_PATH, "utf-8");
+  const raw = fs.readFileSync(dbPath, "utf-8");
   return JSON.parse(raw) as DatabaseSchema;
 }
 
 function writeLocalDatabase(db: DatabaseSchema): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  const { dir, dbPath } = getLocalPaths();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf-8");
+  const tmpPath = `${dbPath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf-8");
+  fs.renameSync(tmpPath, dbPath);
 }
 
 // Public async storage API
@@ -318,46 +324,53 @@ export async function upsertDocument(
   const now = new Date().toISOString();
 
   if (getStorageMode() === "neon") {
-    await ensureNeonSchema();
     const sql = getSql();
-    const existing = await sql`SELECT created_at FROM documents WHERE id = ${doc.id}`;
-    const isNew = existing.length === 0;
-    const record: DocumentRecord = {
-      ...doc,
-      createdAt: isNew ? doc.createdAt || now : String(existing[0].created_at),
-      updatedAt: now,
-    };
+    try {
+      const existing = await sql`SELECT created_at FROM documents WHERE id = ${doc.id}`;
+      const isNew = existing.length === 0;
+      const record: DocumentRecord = {
+        ...doc,
+        createdAt: isNew ? doc.createdAt || now : String(existing[0].created_at),
+        updatedAt: now,
+      };
 
-    await sql`
-      INSERT INTO documents (id, type, status, document_number, data, created_at, updated_at)
-      VALUES (
-        ${record.id},
-        ${record.type},
-        ${record.status},
-        ${record.documentNumber},
-        ${JSON.stringify(record)}::jsonb,
-        ${record.createdAt}::timestamptz,
-        ${record.updatedAt}::timestamptz
-      )
-      ON CONFLICT (id) DO UPDATE SET
-        type = EXCLUDED.type,
-        status = EXCLUDED.status,
-        document_number = EXCLUDED.document_number,
-        data = EXCLUDED.data,
-        updated_at = EXCLUDED.updated_at
-    `;
+      await sql`
+        INSERT INTO documents (id, type, status, document_number, data, created_at, updated_at)
+        VALUES (
+          ${record.id},
+          ${record.type},
+          ${record.status},
+          ${record.documentNumber},
+          ${JSON.stringify(record)}::jsonb,
+          ${record.createdAt}::timestamptz,
+          ${record.updatedAt}::timestamptz
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          type = EXCLUDED.type,
+          status = EXCLUDED.status,
+          document_number = EXCLUDED.document_number,
+          data = EXCLUDED.data,
+          updated_at = EXCLUDED.updated_at
+      `;
 
-    if (isNew && incrementCounter) {
-      const { settings } = await getSettingsAndClients();
-      if (record.type === "invoice") {
-        settings.nextInvoiceNumber += 1;
-      } else {
-        settings.nextQuotationNumber += 1;
+      if (isNew && incrementCounter) {
+        const { settings } = await getSettingsAndClients();
+        if (record.type === "invoice") {
+          settings.nextInvoiceNumber += 1;
+        } else {
+          settings.nextQuotationNumber += 1;
+        }
+        await updateSettings(settings);
       }
-      await updateSettings(settings);
-    }
 
-    return record;
+      return record;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return upsertDocument(doc, incrementCounter);
+      }
+      throw err;
+    }
   }
 
   const db = readLocalDatabase();
@@ -387,10 +400,17 @@ export async function upsertDocument(
 
 export async function deleteDocumentById(id: string): Promise<boolean> {
   if (getStorageMode() === "neon") {
-    await ensureNeonSchema();
     const sql = getSql();
-    const rows = await sql`DELETE FROM documents WHERE id = ${id} RETURNING id`;
-    return rows.length > 0;
+    try {
+      const rows = await sql`DELETE FROM documents WHERE id = ${id} RETURNING id`;
+      return rows.length > 0;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return deleteDocumentById(id);
+      }
+      throw err;
+    }
   }
 
   const db = readLocalDatabase();
@@ -439,16 +459,23 @@ export async function updateSettings(
   settings: CompanySettings
 ): Promise<CompanySettings> {
   if (getStorageMode() === "neon") {
-    await ensureNeonSchema();
     const sql = getSql();
-    await sql`
-      INSERT INTO app_settings (id, data, updated_at)
-      VALUES ('default', ${JSON.stringify(settings)}::jsonb, NOW())
-      ON CONFLICT (id) DO UPDATE SET
-        data = EXCLUDED.data,
-        updated_at = NOW()
-    `;
-    return settings;
+    try {
+      await sql`
+        INSERT INTO app_settings (id, data, updated_at)
+        VALUES ('default', ${JSON.stringify(settings)}::jsonb, NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          data = EXCLUDED.data,
+          updated_at = NOW()
+      `;
+      return settings;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return updateSettings(settings);
+      }
+      throw err;
+    }
   }
 
   const db = readLocalDatabase();
@@ -459,22 +486,29 @@ export async function updateSettings(
 
 export async function upsertClient(client: ClientRecord): Promise<ClientRecord[]> {
   if (getStorageMode() === "neon") {
-    await ensureNeonSchema();
     const sql = getSql();
-    await sql`
-      INSERT INTO clients (id, name, data, created_at)
-      VALUES (
-        ${client.id},
-        ${client.name},
-        ${JSON.stringify(client)}::jsonb,
-        ${client.createdAt || new Date().toISOString()}::timestamptz
-      )
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name,
-        data = EXCLUDED.data
-    `;
-    const { clients } = await getSettingsAndClients();
-    return clients;
+    try {
+      await sql`
+        INSERT INTO clients (id, name, data, created_at)
+        VALUES (
+          ${client.id},
+          ${client.name},
+          ${JSON.stringify(client)}::jsonb,
+          ${client.createdAt || new Date().toISOString()}::timestamptz
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          data = EXCLUDED.data
+      `;
+      const { clients } = await getSettingsAndClients();
+      return clients;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return upsertClient(client);
+      }
+      throw err;
+    }
   }
 
   const db = readLocalDatabase();
@@ -490,11 +524,18 @@ export async function upsertClient(client: ClientRecord): Promise<ClientRecord[]
 
 export async function deleteClientById(id: string): Promise<ClientRecord[]> {
   if (getStorageMode() === "neon") {
-    await ensureNeonSchema();
     const sql = getSql();
-    await sql`DELETE FROM clients WHERE id = ${id}`;
-    const { clients } = await getSettingsAndClients();
-    return clients;
+    try {
+      await sql`DELETE FROM clients WHERE id = ${id}`;
+      const { clients } = await getSettingsAndClients();
+      return clients;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return deleteClientById(id);
+      }
+      throw err;
+    }
   }
 
   const db = readLocalDatabase();

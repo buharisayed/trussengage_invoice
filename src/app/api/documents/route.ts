@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { listDocuments, upsertDocument } from "@/lib/storage";
-import type { DocumentRecord } from "@/types/document";
+import { validateDocumentInput } from "@/lib/validation";
 
 export async function GET() {
   try {
@@ -15,15 +15,19 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
-      document: DocumentRecord;
+      document?: unknown;
       incrementCounter?: boolean;
     };
-    if (!body?.document?.id) {
-      return NextResponse.json({ error: "Invalid document payload" }, { status: 400 });
+    const validated = validateDocumentInput(body?.document);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
-    const saved = await upsertDocument(body.document, Boolean(body.incrementCounter));
+    const saved = await upsertDocument(validated.data, Boolean(body.incrementCounter));
     return NextResponse.json({ document: saved }, { status: 201 });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Malformed JSON body" }, { status: 400 });
+    }
     console.error("Failed to save document:", error);
     return NextResponse.json({ error: "Failed to save document" }, { status: 500 });
   }

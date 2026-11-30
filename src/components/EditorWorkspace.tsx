@@ -61,15 +61,6 @@ const STATUS_OPTIONS: { value: DocumentStatus; label: string }[] = [
   { value: "overdue", label: "Overdue" },
 ];
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Failed to read file"));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function EditorWorkspace({
   initialDoc,
   isNew,
@@ -84,6 +75,7 @@ export function EditorWorkspace({
   const [activeTab, setActiveTab] = useState<EditorTab>("basics");
   const [zoom, setZoom] = useState<number>(0.75);
   const [saving, setSaving] = useState(false);
+  const [savingClient, setSavingClient] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(
     null
   );
@@ -195,21 +187,29 @@ export function EditorWorkspace({
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readAndCompressImage(file, 800);
-    setDoc((prev) => ({
-      ...prev,
-      branding: { ...prev.branding, logoDataUrl: dataUrl },
-    }));
+    try {
+      const dataUrl = await readAndCompressImage(file, 800);
+      setDoc((prev) => ({
+        ...prev,
+        branding: { ...prev.branding, logoDataUrl: dataUrl },
+      }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load logo", "error");
+    }
   };
 
   const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readAndCompressImage(file, 600);
-    setDoc((prev) => ({
-      ...prev,
-      signature: { ...prev.signature, imageDataUrl: dataUrl, enabled: true },
-    }));
+    try {
+      const dataUrl = await readAndCompressImage(file, 600);
+      setDoc((prev) => ({
+        ...prev,
+        signature: { ...prev.signature, imageDataUrl: dataUrl, enabled: true },
+      }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load signature", "error");
+    }
   };
 
   const handleSaveCompanyAsDefault = async () => {
@@ -228,41 +228,70 @@ export function EditorWorkspace({
       defaultPaymentDetails: doc.paymentDetails || settings.defaultPaymentDetails,
       signature: { ...doc.signature },
     };
-    const res = await fetch("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ settings: updated }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: updated }),
+      });
+      if (res.status === 401) {
+        showToast("Session expired — please log in again", "error");
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save defaults (HTTP ${res.status})`);
+      }
       setSettings(updated);
-      showToast("Default company profile updated");
+      showToast("Default company profile updated", "success");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Error updating company defaults",
+        "error"
+      );
     }
   };
 
   const handleSaveClient = async () => {
+    if (savingClient) return;
     if (!doc.to.name.trim()) {
-      showToast("Enter a client name first");
+      showToast("Enter a client name first", "error");
       return;
     }
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client: {
-          id: `client-${Date.now()}`,
-          name: doc.to.name,
-          email: doc.to.email,
-          phone: doc.to.phone,
-          address: doc.to.address,
-          taxId: doc.to.taxId,
-          createdAt: new Date().toISOString(),
-        },
-      }),
-    });
-    if (res.ok) {
+    setSavingClient(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client: {
+            id: `client-${crypto.randomUUID()}`,
+            name: doc.to.name,
+            email: doc.to.email,
+            phone: doc.to.phone,
+            address: doc.to.address,
+            taxId: doc.to.taxId,
+            createdAt: new Date().toISOString(),
+          },
+        }),
+      });
+      if (res.status === 401) {
+        showToast("Session expired — please log in again", "error");
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save client (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setClients(data.clients);
-      showToast("Client saved to directory");
+      showToast("Client saved to directory", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error saving client", "error");
+    } finally {
+      setSavingClient(false);
     }
   };
 

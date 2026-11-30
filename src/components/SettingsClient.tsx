@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
@@ -21,24 +22,19 @@ interface SettingsClientProps {
   storageMode?: "neon" | "local";
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Failed to read file"));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function SettingsClient({
   initialSettings,
   initialClients,
   storageMode = "local",
 }: SettingsClientProps) {
+  const router = useRouter();
   const [settings, setSettings] = useState<CompanySettings>(initialSettings);
   const [clients, setClients] = useState<ClientRecord[]>(initialClients);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [savingClient, setSavingClient] = useState(false);
+  const [notice, setNotice] = useState<{ msg: string; kind: "success" | "error" } | null>(
+    null
+  );
 
   const [newClient, setNewClient] = useState({
     name: "",
@@ -48,9 +44,9 @@ export function SettingsClient({
     taxId: "",
   });
 
-  const showNotice = (msg: string) => {
-    setNotice(msg);
-    setTimeout(() => setNotice(null), 2500);
+  const showNotice = (msg: string, kind: "success" | "error" = "success") => {
+    setNotice({ msg, kind });
+    setTimeout(() => setNotice(null), kind === "error" ? 4500 : 2500);
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -62,9 +58,21 @@ export function SettingsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ settings }),
       });
-      if (res.ok) {
-        showNotice("Invoicing details & defaults saved");
+      if (res.status === 401) {
+        showNotice("Session expired — please log in again", "error");
+        router.push("/login");
+        return;
       }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save settings (HTTP ${res.status})`);
+      }
+      showNotice("Invoicing details & defaults saved", "success");
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : "Error saving settings",
+        "error"
+      );
     } finally {
       setSaving(false);
     }
@@ -73,39 +81,67 @@ export function SettingsClient({
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readAndCompressImage(file, 800);
-    setSettings((prev) => ({ ...prev, logoDataUrl: dataUrl }));
+    try {
+      const dataUrl = await readAndCompressImage(file, 800);
+      setSettings((prev) => ({ ...prev, logoDataUrl: dataUrl }));
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Failed to load logo", "error");
+    }
   };
 
   const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newClient.name.trim()) return;
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client: {
-          ...newClient,
-          id: `client-${Date.now()}`,
-          createdAt: new Date().toISOString(),
-        },
-      }),
-    });
-    if (res.ok) {
+    if (savingClient || !newClient.name.trim()) return;
+    setSavingClient(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client: {
+            ...newClient,
+            id: `client-${crypto.randomUUID()}`,
+            createdAt: new Date().toISOString(),
+          },
+        }),
+      });
+      if (res.status === 401) {
+        showNotice("Session expired — please log in again", "error");
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save client (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setClients(data.clients);
       setNewClient({ name: "", email: "", phone: "", address: "", taxId: "" });
-      showNotice("Client added");
+      showNotice("Client added", "success");
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Error saving client", "error");
+    } finally {
+      setSavingClient(false);
     }
   };
 
   const handleDeleteClient = async (id: string) => {
-    const res = await fetch(`/api/settings?clientId=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/settings?clientId=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to delete client (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setClients(data.clients);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Error deleting client", "error");
     }
   };
 
@@ -143,9 +179,15 @@ export function SettingsClient({
               {storageMode === "neon" ? "Neon Cloud Synced" : "Local JSON Fallback"}
             </span>
             {notice && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                <Check className="w-3.5 h-3.5" />
-                {notice}
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-medium px-3 py-1 rounded-full border ${
+                  notice.kind === "error"
+                    ? "text-red-700 bg-red-50 border-red-200"
+                    : "text-emerald-700 bg-emerald-50 border-emerald-200"
+                }`}
+              >
+                {notice.kind === "success" && <Check className="w-3.5 h-3.5" />}
+                {notice.msg}
               </span>
             )}
           </div>

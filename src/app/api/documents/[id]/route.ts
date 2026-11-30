@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteDocumentById, getDocumentById, upsertDocument } from "@/lib/storage";
-import type { DocumentRecord } from "@/types/document";
+import { isValidId, validateDocumentInput } from "@/lib/validation";
 
 export async function GET(
   _request: Request,
@@ -8,6 +8,9 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
+    if (!isValidId(id)) {
+      return NextResponse.json({ error: "Invalid document ID" }, { status: 400 });
+    }
     const document = await getDocumentById(id);
     if (!document) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
@@ -25,13 +28,20 @@ export async function PUT(
 ) {
   try {
     const { id } = await context.params;
-    const body = (await request.json()) as { document: DocumentRecord };
-    if (!body?.document) {
-      return NextResponse.json({ error: "Invalid document payload" }, { status: 400 });
+    if (!isValidId(id)) {
+      return NextResponse.json({ error: "Invalid document ID" }, { status: 400 });
     }
-    const saved = await upsertDocument({ ...body.document, id }, false);
+    const body = (await request.json()) as { document?: unknown };
+    const validated = validateDocumentInput(body?.document, id);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+    const saved = await upsertDocument(validated.data, false);
     return NextResponse.json({ document: saved });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Malformed JSON body" }, { status: 400 });
+    }
     console.error("Failed to update document:", error);
     return NextResponse.json({ error: "Failed to update document" }, { status: 500 });
   }
@@ -43,6 +53,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
+    if (!isValidId(id)) {
+      return NextResponse.json({ error: "Invalid document ID" }, { status: 400 });
+    }
     const deleted = await deleteDocumentById(id);
     if (!deleted) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });

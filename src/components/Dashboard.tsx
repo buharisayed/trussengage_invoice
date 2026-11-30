@@ -45,6 +45,12 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
   const [typeFilter, setTypeFilter] = useState<"all" | DocumentType>("all");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const showError = (msg: string) => {
+    setErrorBanner(msg);
+    setTimeout(() => setErrorBanner(null), 4500);
+  };
 
   const filtered = useMemo(() => {
     return documents.filter((d) => {
@@ -83,9 +89,17 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
     setBusyId(id);
     try {
       const res = await fetch(`/api/documents/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setDocuments((prev) => prev.filter((d) => d.id !== id));
+      if (res.status === 401) {
+        router.push("/login");
+        return;
       }
+      if (!res.ok) {
+        showError("Failed to delete document");
+        return;
+      }
+      setDocuments((prev) => prev.filter((d) => d.id !== id));
+    } catch {
+      showError("Network error while deleting document");
     } finally {
       setBusyId(null);
     }
@@ -125,7 +139,7 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
     try {
       const copy: DocumentRecord = {
         ...doc,
-        id: `doc-${Date.now()}`,
+        id: `doc-${crypto.randomUUID()}`,
         status: "draft",
         documentNumber: `${doc.documentNumber}-COPY`,
         createdAt: new Date().toISOString(),
@@ -136,10 +150,18 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ document: copy, incrementCounter: false }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setDocuments((prev) => [data.document, ...prev]);
+      if (res.status === 401) {
+        router.push("/login");
+        return;
       }
+      if (!res.ok) {
+        showError("Failed to duplicate document");
+        return;
+      }
+      const data = await res.json();
+      setDocuments((prev) => [data.document, ...prev]);
+    } catch {
+      showError("Network error while duplicating document");
     } finally {
       setBusyId(null);
     }
@@ -150,7 +172,7 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
     try {
       const newInvoice: DocumentRecord = {
         ...quote,
-        id: `doc-${Date.now()}`,
+        id: `doc-${crypto.randomUUID()}`,
         type: "invoice",
         status: "draft",
         title: "INVOICE",
@@ -170,10 +192,18 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ document: newInvoice, incrementCounter: true }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        router.push(`/editor/${data.document.id}`);
+      if (res.status === 401) {
+        router.push("/login");
+        return;
       }
+      if (!res.ok) {
+        showError("Failed to convert quotation to invoice");
+        return;
+      }
+      const data = await res.json();
+      router.push(`/editor/${data.document.id}`);
+    } catch {
+      showError("Network error while converting quotation");
     } finally {
       setBusyId(null);
     }
@@ -238,6 +268,11 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {errorBanner && (
+          <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-700">
+            {errorBanner}
+          </div>
+        )}
         {/* Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
