@@ -21,6 +21,19 @@ export function getStorageMode(): "neon" | "local" {
     : "local";
 }
 
+export function toIsoTimestamp(value: unknown, fallback = new Date().toISOString()): string {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString();
+    }
+  }
+  return fallback;
+}
+
 function getSql() {
   const url = process.env.DATABASE_URL;
   if (!url) {
@@ -331,7 +344,9 @@ export async function upsertDocument(
       const isNew = existing.length === 0;
       const record: DocumentRecord = {
         ...doc,
-        createdAt: isNew ? doc.createdAt || now : String(existing[0].created_at),
+        createdAt: isNew
+          ? toIsoTimestamp(doc.createdAt, now)
+          : toIsoTimestamp(existing[0].created_at, now),
         updatedAt: now,
       };
 
@@ -540,7 +555,7 @@ export async function upsertClient(client: ClientRecord): Promise<ClientRecord[]
           ${client.id},
           ${client.name},
           ${JSON.stringify(client)}::jsonb,
-          ${client.createdAt || new Date().toISOString()}::timestamptz
+          ${toIsoTimestamp(client.createdAt)}::timestamptz
         )
         ON CONFLICT (id) DO UPDATE SET
           name = EXCLUDED.name,

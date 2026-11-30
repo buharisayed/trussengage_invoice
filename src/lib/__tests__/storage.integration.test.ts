@@ -11,6 +11,7 @@ import {
   getSettingsAndClients,
   getStorageMode,
   listDocuments,
+  toIsoTimestamp,
   updateSettings,
   upsertClient,
   upsertDocument,
@@ -72,6 +73,16 @@ describe("storage integration (isolated local mode)", () => {
     assert.equal(await deleteDocumentById(newDoc.id), true);
     assert.equal(await deleteDocumentById(newDoc.id), false);
     assert.equal(await getDocumentById(newDoc.id), undefined);
+  });
+
+  it("converts JS Date objects and Date.toString() values to strict ISO timestamps for Postgres", () => {
+    const d = new Date("2026-11-16T06:33:22.000Z");
+    assert.equal(toIsoTimestamp(d), "2026-11-16T06:33:22.000Z");
+    assert.equal(
+      toIsoTimestamp("Mon Nov 16 2026 06:33:22 GMT+0000 (Coordinated Universal Time)"),
+      "2026-11-16T06:33:22.000Z"
+    );
+    assert.equal(toIsoTimestamp("not-a-date", "2026-01-01T00:00:00.000Z"), "2026-01-01T00:00:00.000Z");
   });
 
   it("updates settings and performs full client CRUD", async () => {
