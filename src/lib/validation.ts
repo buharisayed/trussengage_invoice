@@ -17,7 +17,18 @@ export const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 export const SAFE_IMAGE_DATA_URL_REGEX =
   /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+export const SVG_DATA_URL_REGEX = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
 export const MAX_IMAGE_DATA_URL_LENGTH = 2_000_000;
+
+const DANGEROUS_SVG_PATTERNS = [
+  /<script\b/i,
+  /<foreignObject\b/i,
+  /<iframe\b/i,
+  /<object\b/i,
+  /<embed\b/i,
+  /\bon[a-z]+\s*=/i,
+  /javascript\s*:/i,
+];
 
 const VALID_TYPES = new Set<DocumentType>(["invoice", "quotation"]);
 const VALID_STATUSES = new Set<DocumentStatus>([
@@ -52,11 +63,30 @@ function cleanNum(v: unknown, min = 0, max = 1_000_000_000): number {
   return Math.min(max, Math.max(min, n));
 }
 
+function isSafeStaticSvgDataUrl(value: string): boolean {
+  if (!SVG_DATA_URL_REGEX.test(value)) return false;
+  try {
+    const base64Part = value.slice(value.indexOf(",") + 1);
+    const decoded = Buffer.from(base64Part, "base64").toString("utf-8").trimStart();
+    if (!decoded.startsWith("<svg") && !decoded.startsWith("<?xml")) {
+      return false;
+    }
+    return !DANGEROUS_SVG_PATTERNS.some((pattern) => pattern.test(decoded));
+  } catch {
+    return false;
+  }
+}
+
 export function isValidImageDataUrl(value: unknown): boolean {
   if (value === "" || value === undefined || value === null) return true;
   if (typeof value !== "string") return false;
   if (value.length > MAX_IMAGE_DATA_URL_LENGTH) return false;
-  return SAFE_IMAGE_DATA_URL_REGEX.test(value);
+  if (SAFE_IMAGE_DATA_URL_REGEX.test(value)) return true;
+  return isSafeStaticSvgDataUrl(value);
+}
+
+export function isValidStatus(value: unknown): value is DocumentStatus {
+  return VALID_STATUSES.has(value as DocumentStatus);
 }
 
 export function isValidId(value: unknown): value is string {

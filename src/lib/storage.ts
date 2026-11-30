@@ -6,6 +6,7 @@ import type {
   CompanySettings,
   DatabaseSchema,
   DocumentRecord,
+  DocumentStatus,
 } from "@/types/document";
 import { getDefaultSettings } from "./defaults.ts";
 
@@ -396,6 +397,51 @@ export async function upsertDocument(
 
   writeLocalDatabase(db);
   return record;
+}
+
+export async function updateDocumentStatus(
+  id: string,
+  status: DocumentStatus
+): Promise<DocumentRecord | undefined> {
+  const now = new Date().toISOString();
+
+  if (getStorageMode() === "neon") {
+    const sql = getSql();
+    try {
+      const rows = await sql`
+        UPDATE documents
+        SET
+          status = ${status},
+          data = jsonb_set(
+            jsonb_set(data, '{status}', to_jsonb(${status}::text)),
+            '{updatedAt}',
+            to_jsonb(${now}::text)
+          ),
+          updated_at = ${now}::timestamptz
+        WHERE id = ${id}
+        RETURNING data
+      `;
+      return rows[0]?.data as DocumentRecord | undefined;
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "42P01") {
+        await ensureNeonSchema();
+        return updateDocumentStatus(id, status);
+      }
+      throw err;
+    }
+  }
+
+  const db = readLocalDatabase();
+  const idx = db.documents.findIndex((d) => d.id === id);
+  if (idx < 0) return undefined;
+  const updated: DocumentRecord = {
+    ...db.documents[idx],
+    status,
+    updatedAt: now,
+  };
+  db.documents[idx] = updated;
+  writeLocalDatabase(db);
+  return updated;
 }
 
 export async function deleteDocumentById(id: string): Promise<boolean> {

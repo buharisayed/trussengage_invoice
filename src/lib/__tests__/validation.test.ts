@@ -10,11 +10,15 @@ import {
 import { createDocumentFromSettings, getDefaultSettings } from "../defaults.ts";
 
 describe("validation: image data URLs & IDs", () => {
-  it("accepts empty strings and valid raster base64 data URLs", () => {
+  it("accepts empty strings, valid raster base64 data URLs, and clean static SVGs", () => {
     assert.equal(isValidImageDataUrl(""), true);
     assert.equal(isValidImageDataUrl("data:image/png;base64,iVBORw0KGgo="), true);
     assert.equal(isValidImageDataUrl("data:image/jpeg;base64,/9j/4AAQ"), true);
     assert.equal(isValidImageDataUrl("data:image/webp;base64,UklGRh4="), true);
+    const safeSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
+    ).toString("base64");
+    assert.equal(isValidImageDataUrl(`data:image/svg+xml;base64,${safeSvg}`), true);
   });
 
   it("rejects SVG XSS payloads, javascript: URIs, and external URLs (SSRF)", () => {
@@ -22,6 +26,10 @@ describe("validation: image data URLs & IDs", () => {
       isValidImageDataUrl("data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"),
       false
     );
+    const scriptSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    ).toString("base64");
+    assert.equal(isValidImageDataUrl(`data:image/svg+xml;base64,${scriptSvg}`), false);
     assert.equal(isValidImageDataUrl("javascript:alert(1)"), false);
     assert.equal(isValidImageDataUrl("http://169.254.169.254/latest/meta-data/"), false);
     assert.equal(isValidImageDataUrl("https://evil.example/tracker.png"), false);
@@ -60,7 +68,7 @@ describe("validation: clients, settings, and documents", () => {
 
     const badLogo = validateSettingsInput({
       ...base,
-      logoDataUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      logoDataUrl: "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+",
     });
     assert.equal(badLogo.ok, false);
 

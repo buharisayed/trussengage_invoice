@@ -196,6 +196,22 @@ async function run() {
   });
   assert.equal(createRes.status, 201);
 
+  const patchRes = await fetch(`${BASE_URL}/api/documents/${validDocBase.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookiePair },
+    body: JSON.stringify({ status: "sent" }),
+  });
+  assert.equal(patchRes.status, 200);
+  const patchedJson = await patchRes.json();
+  assert.equal(patchedJson.document.status, "sent");
+
+  const badPatchRes = await fetch(`${BASE_URL}/api/documents/${validDocBase.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookiePair },
+    body: JSON.stringify({ status: "invalid-status" }),
+  });
+  assert.equal(badPatchRes.status, 400);
+
   const updateRes = await fetch(`${BASE_URL}/api/documents/${validDocBase.id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", Cookie: cookiePair },

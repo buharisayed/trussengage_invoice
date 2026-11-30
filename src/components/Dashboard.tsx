@@ -111,16 +111,18 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? updatedDoc : d)));
     try {
       const res = await fetch(`/api/documents/${doc.id}`, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ document: updatedDoc }),
+        body: JSON.stringify({ status: newStatus }),
       });
       if (res.status === 401) {
         router.push("/login");
         return;
       }
       if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
         setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
+        showError(errData.error || `Failed to update status (HTTP ${res.status})`);
       } else {
         const data = await res.json();
         setDocuments((prev) =>
@@ -129,6 +131,7 @@ export function Dashboard({ initialDocuments, settings }: DashboardProps) {
       }
     } catch {
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
+      showError("Network error while updating status");
     } finally {
       setBusyId(null);
     }

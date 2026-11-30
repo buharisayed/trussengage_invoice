@@ -150,14 +150,15 @@ export function EditorWorkspace({
   };
 
   const handleStatusChange = async (newStatus: DocumentStatus) => {
+    const prevDoc = doc;
     const updatedDoc: DocumentRecord = { ...doc, status: newStatus };
     setDoc(updatedDoc);
     if (!hasCreated) return;
     try {
       const res = await fetch(`/api/documents/${doc.id}`, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ document: updatedDoc }),
+        body: JSON.stringify({ status: newStatus }),
       });
       if (res.status === 401) {
         showToast("Session expired — please log in again", "error");
@@ -166,12 +167,14 @@ export function EditorWorkspace({
       }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
+        setDoc(prevDoc);
         throw new Error(errData.error || `Status update failed (HTTP ${res.status})`);
       }
       const data = await res.json();
       setDoc(data.document);
       showToast("Status updated", "success");
     } catch (err) {
+      setDoc(prevDoc);
       const msg = err instanceof Error ? err.message : "Error updating status";
       showToast(msg, "error");
     }
