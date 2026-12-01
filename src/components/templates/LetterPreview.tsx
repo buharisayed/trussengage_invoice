@@ -12,11 +12,7 @@ export function LetterPreview({ letter }: LetterPreviewProps) {
   const template = letter.branding.templateId || "modern-minimal";
 
   const fontClass =
-    letter.branding.fontStyle === "serif"
-      ? "font-serif"
-      : letter.branding.fontStyle === "mono-accent"
-        ? "font-sans"
-        : "font-sans";
+    letter.branding.fontStyle === "serif" ? "font-serif" : "font-sans";
 
   const monoClass =
     letter.branding.fontStyle === "mono-accent" ? "font-mono" : "font-sans tabular-nums";

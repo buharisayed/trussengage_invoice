@@ -17,12 +17,7 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
   const accent = doc.branding.accentColor || "#2563eb";
   const template = doc.branding.templateId || "modern-minimal";
 
-  const fontClass =
-    doc.branding.fontStyle === "serif"
-      ? "font-serif"
-      : doc.branding.fontStyle === "mono-accent"
-        ? "font-sans"
-        : "font-sans";
+  const fontClass = doc.branding.fontStyle === "serif" ? "font-serif" : "font-sans";
 
   const monoClass =
     doc.branding.fontStyle === "mono-accent" ? "font-mono" : "font-sans tabular-nums";

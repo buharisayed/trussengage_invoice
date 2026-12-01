@@ -1,9 +1,7 @@
-.neon
 node_modules/
 .next/
-.env
-.env.local
-data/
 .vercel
 .env*
+!.env.example
+data/
 *.tsbuildinfo
