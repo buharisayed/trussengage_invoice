@@ -124,7 +124,7 @@ export function LetterPreview({ letter }: LetterPreviewProps) {
 
   return (
     <div
-      className={`print-only-container bg-white text-slate-900 w-[210mm] min-h-[297mm] print:min-h-0 mx-auto shadow-xl border border-slate-200/80 flex flex-col justify-between ${fontClass}`}
+      className={`print-only-container bg-white text-slate-900 w-[210mm] min-h-[297mm] mx-auto shadow-xl border border-slate-200/80 flex flex-col justify-between ${fontClass}`}
     >
       <div>
         {renderHeader()}
