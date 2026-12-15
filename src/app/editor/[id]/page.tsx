@@ -11,7 +11,7 @@ export default async function EditorPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; print?: string }>;
+  searchParams: Promise<{ type?: string; print?: string; clientId?: string }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -21,6 +21,23 @@ export default async function EditorPage({
     const docType: DocumentType =
       query.type === "quotation" ? "quotation" : "invoice";
     const initialDoc = createDocumentFromSettings(docType, settings);
+
+    if (query.clientId) {
+      const matched = clients.find((c) => c.id === query.clientId);
+      if (matched) {
+        initialDoc.to = {
+          name: matched.companyName
+            ? `${matched.companyName} (${matched.name})`
+            : matched.name,
+          email: matched.email,
+          phone: matched.phone,
+          address: matched.address,
+          taxId: matched.taxId,
+          website: matched.website,
+        };
+      }
+    }
+
     return (
       <EditorWorkspace
         initialDoc={initialDoc}

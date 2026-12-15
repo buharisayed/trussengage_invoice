@@ -274,6 +274,7 @@ function writeLocalDatabase(db: DatabaseSchema): void {
 export async function getDashboardData(): Promise<{
   documents: DocumentRecord[];
   letters: LetterRecord[];
+  clients: ClientRecord[];
   settings: CompanySettings;
 }> {
   if (getStorageMode() === "neon") {
@@ -283,18 +284,21 @@ export async function getDashboardData(): Promise<{
         SELECT
           (SELECT COALESCE(json_agg(data ORDER BY updated_at DESC), '[]'::json) FROM documents) AS documents,
           (SELECT COALESCE(json_agg(data ORDER BY updated_at DESC), '[]'::json) FROM letters) AS letters,
+          (SELECT COALESCE(json_agg(data ORDER BY created_at DESC), '[]'::json) FROM clients) AS clients,
           (SELECT data FROM app_settings WHERE id = 'default' LIMIT 1) AS settings
       `;
       const row = rows[0] as
         | {
             documents?: DocumentRecord[];
             letters?: LetterRecord[];
+            clients?: ClientRecord[];
             settings?: CompanySettings | null;
           }
         | undefined;
       return {
         documents: row?.documents ?? [],
         letters: row?.letters ?? [],
+        clients: row?.clients ?? [],
         settings: row?.settings ?? getDefaultSettings(),
       };
     } catch (err: unknown) {
@@ -315,7 +319,7 @@ export async function getDashboardData(): Promise<{
   const letters = [...(db.letters ?? [])].sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
   );
-  return { documents, letters, settings: db.settings };
+  return { documents, letters, clients: db.clients, settings: db.settings };
 }
 
 export async function listDocuments(): Promise<DocumentRecord[]> {

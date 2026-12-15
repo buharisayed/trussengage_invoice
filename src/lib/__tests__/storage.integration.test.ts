@@ -103,13 +103,24 @@ describe("storage integration (isolated local mode)", () => {
     const clientsAfterAdd = await upsertClient({
       id: "client-int-1",
       name: "Swiss Partner AG",
+      companyName: "Swiss Partner Holdings",
       email: "billing@swiss.ch",
       phone: "+41 12 345 67 89",
+      website: "https://swiss.ch",
       address: "Zurich",
       taxId: "CHE-123",
+      birthday: "1988-07-22",
+      importantDates: [
+        { id: "d-1", label: "Annual Retainer", date: "2027-01-01", recurringYearly: true },
+      ],
+      notes: "Prefers EUR invoices",
       createdAt: new Date().toISOString(),
     });
-    assert.ok(clientsAfterAdd.some((c) => c.id === "client-int-1"));
+    const added = clientsAfterAdd.find((c) => c.id === "client-int-1");
+    assert.ok(added);
+    assert.equal(added.companyName, "Swiss Partner Holdings");
+    assert.equal(added.birthday, "1988-07-22");
+    assert.equal(added.importantDates?.length, 1);
 
     const clientsAfterDel = await deleteClientById("client-int-1");
     assert.equal(

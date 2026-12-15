@@ -97,14 +97,27 @@ export interface DocumentRecord {
   updatedAt: string;
 }
 
+export interface ClientImportantDate {
+  id: string;
+  label: string;
+  date: string; // YYYY-MM-DD
+  recurringYearly?: boolean;
+}
+
 export interface ClientRecord {
   id: string;
   name: string;
+  companyName?: string;
   email: string;
   phone: string;
+  website?: string;
   address: string;
   taxId: string;
+  birthday?: string; // YYYY-MM-DD
+  importantDates?: ClientImportantDate[];
+  notes?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface CompanySettings {

@@ -310,11 +310,14 @@ export function EditorWorkspace({
     setDoc((prev) => ({
       ...prev,
       to: {
-        name: found.name,
+        name: found.companyName
+          ? `${found.companyName} (${found.name})`
+          : found.name,
         email: found.email,
         phone: found.phone,
         address: found.address,
         taxId: found.taxId,
+        website: found.website,
       },
     }));
   };
@@ -776,7 +779,8 @@ export function EditorWorkspace({
                       </option>
                       {clients.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} {c.email ? `(${c.email})` : ""}
+                          {c.companyName ? `${c.companyName} — ${c.name}` : c.name}{" "}
+                          {c.email ? `(${c.email})` : ""}
                         </option>
                       ))}
                     </select>

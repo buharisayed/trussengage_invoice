@@ -16,11 +16,14 @@ import {
   Search,
   Settings,
   Trash2,
+  Users,
 } from "lucide-react";
 import { calculateDocumentTotals, formatCurrency } from "@/lib/calculations";
 import { formatDocNumber } from "@/lib/defaults";
 import { LETTER_PRESETS } from "@/lib/letterPresets";
+import { ClientDirectory } from "@/components/ClientDirectory";
 import type {
+  ClientRecord,
   CompanySettings,
   DocumentRecord,
   DocumentStatus,
@@ -33,8 +36,9 @@ import type {
 interface DashboardProps {
   initialDocuments: DocumentRecord[];
   initialLetters?: LetterRecord[];
+  initialClients?: ClientRecord[];
   settings: CompanySettings;
-  initialSection?: "billing" | "letters";
+  initialSection?: "billing" | "letters" | "clients";
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -52,13 +56,15 @@ const STATUS_BADGE: Record<string, string> = {
 export function Dashboard({
   initialDocuments,
   initialLetters = [],
+  initialClients = [],
   settings,
   initialSection = "billing",
 }: DashboardProps) {
   const router = useRouter();
-  const [section, setSection] = useState<"billing" | "letters">(initialSection);
+  const [section, setSection] = useState<"billing" | "letters" | "clients">(initialSection);
   const [documents, setDocuments] = useState<DocumentRecord[]>(initialDocuments);
   const [letters, setLetters] = useState<LetterRecord[]>(initialLetters);
+  const [clients, setClients] = useState<ClientRecord[]>(initialClients);
   const [typeFilter, setTypeFilter] = useState<"all" | DocumentType>("all");
   const [letterTypeFilter, setLetterTypeFilter] = useState<"all" | LetterType>("all");
   const [search, setSearch] = useState("");
@@ -462,10 +468,28 @@ export function Dashboard({
               <Award className="w-4 h-4" />
               Letters & Certificates ({letters.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setSection("clients")}
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition inline-flex items-center gap-1.5 ${
+                section === "clients"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Clients ({clients.length})
+            </button>
           </div>
         </div>
 
-        {section === "billing" ? (
+        {section === "clients" ? (
+          <ClientDirectory
+            clients={clients}
+            onClientsChange={setClients}
+            onError={showError}
+          />
+        ) : section === "billing" ? (
           <>
         {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

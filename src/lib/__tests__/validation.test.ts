@@ -52,16 +52,34 @@ describe("validation: image data URLs & IDs", () => {
 });
 
 describe("validation: clients, settings, and documents", () => {
-  it("validates clients and rejects missing names or invalid IDs", () => {
-    const ok = validateClientInput({ name: "  Acme Ltd  ", email: "a@b.com" });
+  it("validates clients including CRM fields and rejects unsafe websites or invalid IDs", () => {
+    const ok = validateClientInput({
+      name: "  Acme Ltd  ",
+      companyName: "Acme Holdings",
+      email: "a@b.com",
+      website: "acme.com",
+      birthday: "1992-05-14",
+      importantDates: [
+        { id: "d1", label: "Contract Renewal", date: "2027-01-10", recurringYearly: true },
+      ],
+      notes: "VIP client",
+    });
     assert.equal(ok.ok, true);
     if (ok.ok) {
       assert.equal(ok.data.name, "Acme Ltd");
+      assert.equal(ok.data.companyName, "Acme Holdings");
+      assert.equal(ok.data.birthday, "1992-05-14");
+      assert.equal(ok.data.importantDates?.length, 1);
+      assert.equal(ok.data.notes, "VIP client");
       assert.ok(ok.data.id.startsWith("client-"));
     }
 
     assert.equal(validateClientInput({ name: "   " }).ok, false);
     assert.equal(validateClientInput({ id: "../bad", name: "Acme" }).ok, false);
+    assert.equal(
+      validateClientInput({ name: "Acme", website: "javascript:alert(1)" }).ok,
+      false
+    );
     assert.equal(validateClientInput(null).ok, false);
   });
 

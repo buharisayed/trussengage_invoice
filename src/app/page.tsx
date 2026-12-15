@@ -8,17 +8,25 @@ export default async function HomePage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const [{ documents, letters, settings }, query] = await Promise.all([
+  const [{ documents, letters, clients, settings }, query] = await Promise.all([
     getDashboardData(),
     searchParams,
   ]);
+
+  const initialSection =
+    query.tab === "letters"
+      ? "letters"
+      : query.tab === "clients"
+        ? "clients"
+        : "billing";
 
   return (
     <Dashboard
       initialDocuments={documents}
       initialLetters={letters}
+      initialClients={clients}
       settings={settings}
-      initialSection={query.tab === "letters" ? "letters" : "billing"}
+      initialSection={initialSection}
     />
   );
 }

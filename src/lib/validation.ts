@@ -1,4 +1,5 @@
 import type {
+  ClientImportantDate,
   ClientRecord,
   CompanySettings,
   DocumentRecord,
@@ -167,21 +168,50 @@ export function validateClientInput(
   if (!isValidId(id)) {
     return { ok: false, error: "Invalid client ID format" };
   }
+
+  const website = cleanStr(raw.website, 250).trim();
+  if (website && /^(javascript|data|vbscript|file):/i.test(website)) {
+    return { ok: false, error: "Invalid website URL protocol" };
+  }
+
+  const rawDates = Array.isArray(raw.importantDates) ? raw.importantDates : [];
+  if (rawDates.length > 30) {
+    return { ok: false, error: "Too many important dates (max 30)" };
+  }
+  const importantDates: ClientImportantDate[] = rawDates
+    .map((d, index) => {
+      const item = isRecord(d) ? d : {};
+      return {
+        id: isValidId(item.id) ? item.id : `date-${index + 1}`,
+        label: cleanStr(item.label, 120).trim(),
+        date: cleanStr(item.date, 32).trim(),
+        recurringYearly: Boolean(item.recurringYearly),
+      };
+    })
+    .filter((d) => d.label.length > 0 || d.date.length > 0);
+
+  const now = new Date().toISOString();
   const createdAt =
     typeof raw.createdAt === "string" && !Number.isNaN(Date.parse(raw.createdAt))
       ? raw.createdAt
-      : new Date().toISOString();
+      : now;
 
   return {
     ok: true,
     data: {
       id,
       name,
-      email: cleanStr(raw.email, 200),
-      phone: cleanStr(raw.phone, 64),
+      companyName: cleanStr(raw.companyName, 200).trim(),
+      email: cleanStr(raw.email, 200).trim(),
+      phone: cleanStr(raw.phone, 64).trim(),
+      website,
       address: cleanStr(raw.address, 500),
-      taxId: cleanStr(raw.taxId, 100),
+      taxId: cleanStr(raw.taxId, 100).trim(),
+      birthday: cleanStr(raw.birthday, 32).trim(),
+      importantDates,
+      notes: cleanStr(raw.notes, 4000),
       createdAt,
+      updatedAt: now,
     },
   };
 }
