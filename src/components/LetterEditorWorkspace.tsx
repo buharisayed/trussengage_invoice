@@ -179,8 +179,13 @@ export function LetterEditorWorkspace({
 
   const handleExportPdf = async () => {
     await handleSave();
+    const prevTitle = document.title;
+    document.title = `${letter.referenceNumber || "Letter"} - ${letter.title || "Document"}`;
     setTimeout(() => {
       window.print();
+      setTimeout(() => {
+        document.title = prevTitle;
+      }, 500);
     }, 150);
   };
 
@@ -296,7 +301,7 @@ export function LetterEditorWorkspace({
   const presetMeta = LETTER_PRESETS[letter.type] || LETTER_PRESETS["salary-certificate"];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
+    <div className="min-h-screen flex flex-col bg-slate-100 print:block print:min-h-0 print:bg-white">
       {/* Top Toolbar */}
       <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-6 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
@@ -364,7 +369,7 @@ export function LetterEditorWorkspace({
       </header>
 
       {/* Main Split Workspace */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 print:block">
         {/* Left Editor Panel */}
         <aside className="no-print lg:col-span-5 xl:col-span-4 bg-white border-r border-slate-200 flex flex-col lg:h-[calc(100vh-4rem)] lg:sticky lg:top-16">
           <nav className="grid grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1 gap-1">
@@ -1126,7 +1131,7 @@ export function LetterEditorWorkspace({
         </aside>
 
         {/* Right Live A4 Preview */}
-        <main className="lg:col-span-7 xl:col-span-8 p-4 lg:p-8 overflow-auto flex flex-col items-center">
+        <main className="lg:col-span-7 xl:col-span-8 p-4 lg:p-8 overflow-auto flex flex-col items-center print:block print:w-full print:p-0 print:m-0 print:overflow-visible">
           <div className="no-print w-full max-w-[210mm] flex items-center justify-between mb-4">
             <span className="text-xs font-medium text-slate-500">
               Live A4 Letter Print Preview
@@ -1154,7 +1159,7 @@ export function LetterEditorWorkspace({
               transform: `scale(${zoom})`,
               transformOrigin: "top center",
             }}
-            className="print-only-container transition-transform duration-150"
+            className="print-scale-reset transition-transform duration-150"
           >
             <LetterPreview letter={letter} />
           </div>
