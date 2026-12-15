@@ -122,6 +122,23 @@ describe("storage integration (isolated local mode)", () => {
     assert.equal(added.birthday, "1988-07-22");
     assert.equal(added.importantDates?.length, 1);
 
+    // Saving the same client again with a different ID updates in place (no duplicate)
+    const clientsAfterDup = await upsertClient({
+      id: "client-int-duplicate-attempt",
+      name: "swiss partner ag",
+      email: "BILLING@SWISS.CH",
+      phone: "+41 99 999 99 99",
+      address: "Geneva",
+      taxId: "CHE-123",
+      createdAt: new Date().toISOString(),
+    });
+    const swissMatches = clientsAfterDup.filter(
+      (c) => c.email.toLowerCase() === "billing@swiss.ch"
+    );
+    assert.equal(swissMatches.length, 1);
+    assert.equal(swissMatches[0].id, "client-int-1");
+    assert.equal(swissMatches[0].address, "Geneva");
+
     const clientsAfterDel = await deleteClientById("client-int-1");
     assert.equal(
       clientsAfterDel.some((c) => c.id === "client-int-1"),

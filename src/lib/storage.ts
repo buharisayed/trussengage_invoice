@@ -580,17 +580,52 @@ export async function updateSettings(
   return db.settings;
 }
 
+function isSameClient(a: ClientRecord, b: ClientRecord): boolean {
+  if (a.id === b.id) return true;
+  const emailA = (a.email || "").trim().toLowerCase();
+  const emailB = (b.email || "").trim().toLowerCase();
+  const nameA = a.name.trim().toLowerCase();
+  const nameB = b.name.trim().toLowerCase();
+  if (emailA && emailB && emailA === emailB && nameA === nameB) return true;
+  if (!emailA && !emailB && nameA === nameB) {
+    const compA = (a.companyName || "").trim().toLowerCase();
+    const compB = (b.companyName || "").trim().toLowerCase();
+    if (compA === compB) return true;
+  }
+  return false;
+}
+
 export async function upsertClient(client: ClientRecord): Promise<ClientRecord[]> {
   if (getStorageMode() === "neon") {
     const sql = getSql();
     try {
+      const { clients: existingClients } = await getSettingsAndClients();
+      const match = existingClients.find((c) => isSameClient(c, client));
+      const merged: ClientRecord = match
+        ? {
+            ...match,
+            ...client,
+            id: match.id,
+            companyName: client.companyName ?? match.companyName,
+            website: client.website ?? match.website,
+            birthday: client.birthday ?? match.birthday,
+            importantDates:
+              client.importantDates && client.importantDates.length > 0
+                ? client.importantDates
+                : match.importantDates,
+            notes: client.notes ?? match.notes,
+            createdAt: match.createdAt,
+            updatedAt: new Date().toISOString(),
+          }
+        : client;
+
       await sql`
         INSERT INTO clients (id, name, data, created_at)
         VALUES (
-          ${client.id},
-          ${client.name},
-          ${JSON.stringify(client)}::jsonb,
-          ${toIsoTimestamp(client.createdAt)}::timestamptz
+          ${merged.id},
+          ${merged.name},
+          ${JSON.stringify(merged)}::jsonb,
+          ${toIsoTimestamp(merged.createdAt)}::timestamptz
         )
         ON CONFLICT (id) DO UPDATE SET
           name = EXCLUDED.name,
@@ -608,9 +643,16 @@ export async function upsertClient(client: ClientRecord): Promise<ClientRecord[]
   }
 
   const db = readLocalDatabase();
-  const idx = db.clients.findIndex((c) => c.id === client.id);
+  const idx = db.clients.findIndex((c) => isSameClient(c, client));
   if (idx >= 0) {
-    db.clients[idx] = client;
+    const match = db.clients[idx];
+    db.clients[idx] = {
+      ...match,
+      ...client,
+      id: match.id,
+      createdAt: match.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
   } else {
     db.clients.unshift(client);
   }

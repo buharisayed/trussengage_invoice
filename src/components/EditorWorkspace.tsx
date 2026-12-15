@@ -264,24 +264,32 @@ export function EditorWorkspace({
 
   const handleSaveClient = async () => {
     if (savingClient) return;
-    if (!doc.to.name.trim()) {
+    const trimmedName = doc.to.name.trim();
+    if (!trimmedName) {
       showToast("Enter a client name first", "error");
       return;
     }
     setSavingClient(true);
     try {
+      const existing = clients.find(
+        (c) =>
+          c.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+          (c.email || "").trim().toLowerCase() === (doc.to.email || "").trim().toLowerCase()
+      );
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           client: {
-            id: `client-${crypto.randomUUID()}`,
-            name: doc.to.name,
+            ...(existing ?? {}),
+            id: existing ? existing.id : `client-${crypto.randomUUID()}`,
+            name: trimmedName,
             email: doc.to.email,
             phone: doc.to.phone,
             address: doc.to.address,
             taxId: doc.to.taxId,
-            createdAt: new Date().toISOString(),
+            website: doc.to.website || existing?.website || "",
+            createdAt: existing?.createdAt || new Date().toISOString(),
           },
         }),
       });
@@ -296,7 +304,10 @@ export function EditorWorkspace({
       }
       const data = await res.json();
       setClients(data.clients);
-      showToast("Client saved to directory", "success");
+      showToast(
+        existing ? "Existing client updated in directory" : "Client saved to directory",
+        "success"
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Error saving client", "error");
     } finally {
