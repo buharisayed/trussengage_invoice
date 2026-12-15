@@ -55,7 +55,7 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
       return (
         <div
           style={{ backgroundColor: accent }}
-          className="px-10 py-8 text-white flex flex-col gap-6"
+          className="px-8 py-6 text-white flex flex-col gap-4"
         >
           <div className="flex items-start justify-between gap-6">
             <div className="space-y-3">
@@ -99,12 +99,12 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
 
     if (template === "editorial-split") {
       return (
-        <div className="px-10 pt-10 pb-6 border-b border-slate-200">
+        <div className="px-8 pt-7 pb-4 border-b border-slate-200">
           <div className="flex items-start justify-between gap-6">
-            <div className="space-y-3">
+            <div className="space-y-2">
               {renderLogo(false)}
-              <div className="text-xs text-slate-500 leading-relaxed whitespace-pre-line">
-                <div className="font-semibold text-slate-900 text-sm">{doc.from.name}</div>
+              <div className="text-[11px] text-slate-500 leading-snug whitespace-pre-line">
+                <div className="font-semibold text-slate-900 text-xs">{doc.from.name}</div>
                 {doc.from.address && <div>{doc.from.address}</div>}
                 {doc.from.email && <div>{doc.from.email}</div>}
                 {doc.from.phone && <div>{doc.from.phone}</div>}
@@ -115,16 +115,16 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
             <div className="text-right">
               <span
                 style={{ color: accent }}
-                className="text-xs font-semibold uppercase tracking-[0.2em]"
+                className="text-[11px] font-semibold uppercase tracking-[0.2em]"
               >
                 {doc.type === "invoice" ? "Statement of Account" : "Commercial Proposal"}
               </span>
-              <h1 className="text-4xl font-bold tracking-tight text-slate-900 mt-1">
+              <h1 className="text-3xl font-bold tracking-tight text-slate-900 mt-0.5">
                 {doc.title || (doc.type === "invoice" ? "INVOICE" : "QUOTATION")}
               </h1>
               <div
                 style={{ borderColor: accent }}
-                className={`inline-block mt-2 border-b-2 pb-0.5 text-sm font-semibold text-slate-800 ${monoClass}`}
+                className={`inline-block mt-1.5 border-b-2 pb-0.5 text-sm font-semibold text-slate-800 ${monoClass}`}
               >
                 #{doc.documentNumber}
               </div>
@@ -136,18 +136,18 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
 
     // Default: modern-minimal
     return (
-      <div className="px-10 pt-10 pb-6">
+      <div className="px-8 pt-7 pb-4">
         <div
           style={{ backgroundColor: accent }}
-          className="h-1.5 w-full rounded-full mb-8"
+          className="h-1.5 w-full rounded-full mb-5"
         />
         <div className="flex items-start justify-between gap-6">
-          <div className="space-y-3">
+          <div className="space-y-2">
             {renderLogo(false)}
-            <div className="text-xs text-slate-500 leading-relaxed whitespace-pre-line">
-              <div className="font-semibold text-slate-900 text-sm">{doc.from.name}</div>
+            <div className="text-[11px] text-slate-500 leading-snug whitespace-pre-line">
+              <div className="font-semibold text-slate-900 text-xs">{doc.from.name}</div>
               {doc.from.address && <div>{doc.from.address}</div>}
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                 {doc.from.email && <span>{doc.from.email}</span>}
                 {doc.from.phone && <span>{doc.from.phone}</span>}
               </div>
@@ -162,10 +162,10 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
             >
               {doc.title || (doc.type === "invoice" ? "INVOICE" : "QUOTATION")}
             </h1>
-            <div className={`text-sm font-semibold text-slate-700 mt-1 ${monoClass}`}>
+            <div className={`text-sm font-semibold text-slate-700 mt-0.5 ${monoClass}`}>
               #{doc.documentNumber}
             </div>
-            <div className="mt-4 space-y-1 text-xs text-slate-600">
+            <div className="mt-3 space-y-0.5 text-xs text-slate-600">
               <div>
                 <span className="text-slate-400">Issue Date: </span>
                 <span className={`font-medium text-slate-800 ${monoClass}`}>{doc.issueDate}</span>
@@ -185,24 +185,24 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
 
   return (
     <div
-      className={`print-only-container bg-white text-slate-900 w-[210mm] min-h-[297mm] mx-auto shadow-xl border border-slate-200/80 flex flex-col justify-between ${fontClass}`}
+      className={`print-only-container bg-white text-slate-900 w-[210mm] min-h-[297mm] print:min-h-0 mx-auto shadow-xl border border-slate-200/80 flex flex-col justify-between ${fontClass}`}
     >
       <div>
         {renderHeader()}
 
         {/* Bill To & Metadata */}
-        <div className="px-10 py-6 grid grid-cols-12 gap-6">
+        <div className="px-8 py-4 grid grid-cols-12 gap-5">
           <div className="col-span-7">
             <div
               style={{ color: accent }}
-              className="text-[11px] font-bold uppercase tracking-wider mb-1.5"
+              className="text-[11px] font-bold uppercase tracking-wider mb-1"
             >
               {doc.type === "invoice" ? "Bill To" : "Prepared For"}
             </div>
             <div className="text-sm font-semibold text-slate-900">
               {doc.to.name || "Client Name"}
             </div>
-            <div className="text-xs text-slate-600 leading-relaxed whitespace-pre-line mt-1">
+            <div className="text-[11px] text-slate-600 leading-snug whitespace-pre-line mt-0.5">
               {doc.to.address && <div>{doc.to.address}</div>}
               {doc.to.email && <div>{doc.to.email}</div>}
               {doc.to.phone && <div>{doc.to.phone}</div>}
@@ -212,7 +212,7 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
 
           <div className="col-span-5 flex flex-col justify-start items-end text-right">
             {template === "editorial-split" && (
-              <div className="mb-3 space-y-1 text-xs">
+              <div className="mb-2 space-y-0.5 text-xs">
                 <div>
                   <span className="text-slate-400">Issue Date: </span>
                   <span className={`font-medium text-slate-800 ${monoClass}`}>{doc.issueDate}</span>
@@ -227,7 +227,7 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
             )}
 
             {doc.customFields.length > 0 && (
-              <div className="w-full max-w-[240px] space-y-1.5 bg-slate-50 rounded-lg p-3 border border-slate-100 text-left">
+              <div className="w-full max-w-[240px] space-y-1 bg-slate-50 rounded-lg p-2.5 border border-slate-100 text-left">
                 {doc.customFields.map((cf) => (
                   <div key={cf.id} className="flex justify-between gap-2 text-xs">
                     <span className="text-slate-500 font-medium">{cf.label}:</span>
@@ -240,7 +240,7 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
         </div>
 
         {/* Line Items Table */}
-        <div className="px-10 py-2">
+        <div className="px-8 py-1.5">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr
@@ -287,11 +287,11 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
                     }`}
                   >
                     {doc.columns.showSku && (
-                      <td className={`py-3 px-3 text-slate-500 align-top ${monoClass}`}>
+                      <td className={`py-2 px-3 text-slate-500 align-top ${monoClass}`}>
                         {item.sku || "—"}
                       </td>
                     )}
-                    <td className="py-3 px-3 align-top">
+                    <td className="py-2 px-3 align-top">
                       <div className="font-semibold text-slate-900">
                         {item.name || "Untitled Item"}
                       </div>
@@ -301,29 +301,29 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
                         </div>
                       )}
                     </td>
-                    <td className={`py-3 px-3 text-right align-top text-slate-700 ${monoClass}`}>
+                    <td className={`py-2 px-3 text-right align-top text-slate-700 ${monoClass}`}>
                       {item.quantity}
                     </td>
                     {doc.columns.showUnit && (
-                      <td className="py-3 px-3 align-top text-slate-500">
+                      <td className="py-2 px-3 align-top text-slate-500">
                         {item.unit || "—"}
                       </td>
                     )}
-                    <td className={`py-3 px-3 text-right align-top text-slate-700 ${monoClass}`}>
+                    <td className={`py-2 px-3 text-right align-top text-slate-700 ${monoClass}`}>
                       {formatCurrency(item.rate, doc.currency)}
                     </td>
                     {doc.columns.showItemDiscount && (
-                      <td className={`py-3 px-3 text-right align-top text-slate-600 ${monoClass}`}>
+                      <td className={`py-2 px-3 text-right align-top text-slate-600 ${monoClass}`}>
                         {item.discountPercent ? `${item.discountPercent}%` : "—"}
                       </td>
                     )}
                     {doc.taxMode === "per-item" && doc.columns.showItemTax && (
-                      <td className={`py-3 px-3 text-right align-top text-slate-600 ${monoClass}`}>
+                      <td className={`py-2 px-3 text-right align-top text-slate-600 ${monoClass}`}>
                         {item.taxPercent ? `${item.taxPercent}%` : "—"}
                       </td>
                     )}
                     <td
-                      className={`py-3 px-3 text-right align-top font-semibold text-slate-900 ${monoClass}`}
+                      className={`py-2 px-3 text-right align-top font-semibold text-slate-900 ${monoClass}`}
                     >
                       {formatCurrency(line.total, doc.currency)}
                     </td>
@@ -335,8 +335,8 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
         </div>
 
         {/* Totals Summary */}
-        <div className="px-10 py-6 flex justify-end print-break-inside-avoid">
-          <div className="w-full max-w-[300px] space-y-2 text-xs">
+        <div className="px-8 py-4 flex justify-end print-break-inside-avoid">
+          <div className="w-full max-w-[300px] space-y-1.5 text-xs">
             <div className="flex justify-between text-slate-600">
               <span>Subtotal</span>
               <span className={`font-medium text-slate-900 ${monoClass}`}>
@@ -419,35 +419,35 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
       </div>
 
       {/* Footer: Notes, Terms, Payment Details & Signature */}
-      <div className="px-10 pb-10 pt-6 border-t border-slate-100 space-y-6 print-break-inside-avoid">
-        <div className="grid grid-cols-12 gap-6 text-xs">
-          <div className="col-span-7 space-y-4">
+      <div className="px-8 pb-6 pt-4 border-t border-slate-100">
+        <div className="grid grid-cols-12 gap-5 text-[11px]">
+          <div className="col-span-8 space-y-2.5">
             {doc.notes && (
-              <div>
-                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-1">
+              <div className="print-break-inside-avoid">
+                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-0.5">
                   Notes
                 </div>
-                <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                <p className="text-slate-600 whitespace-pre-line leading-snug">
                   {doc.notes}
                 </p>
               </div>
             )}
             {doc.terms && (
-              <div>
-                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-1">
+              <div className="print-break-inside-avoid">
+                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-0.5">
                   Terms & Conditions
                 </div>
-                <p className="text-slate-500 whitespace-pre-line leading-relaxed">
+                <p className="text-slate-500 whitespace-pre-line leading-snug">
                   {doc.terms}
                 </p>
               </div>
             )}
             {doc.paymentDetails && (
-              <div>
-                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-1">
+              <div className="print-break-inside-avoid">
+                <div className="font-semibold text-slate-800 uppercase tracking-wider text-[10px] mb-0.5">
                   Payment Details
                 </div>
-                <p className="text-slate-600 whitespace-pre-line leading-relaxed bg-slate-50 p-2.5 rounded border border-slate-100">
+                <p className="text-slate-600 whitespace-pre-line leading-snug bg-slate-50 p-2 rounded border border-slate-100">
                   {doc.paymentDetails}
                 </p>
               </div>
@@ -455,19 +455,19 @@ export function DocumentPreview({ doc }: DocumentPreviewProps) {
           </div>
 
           {doc.signature.enabled && (
-            <div className="col-span-5 flex flex-col justify-end items-end text-right">
-              <div className="w-48">
+            <div className="col-span-4 flex flex-col justify-end items-end text-right print-break-inside-avoid">
+              <div className="w-44">
                 {doc.signature.imageDataUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={doc.signature.imageDataUrl}
                     alt="Signature"
-                    className="h-14 w-auto ml-auto object-contain mb-1"
+                    className="h-12 w-auto ml-auto object-contain mb-1"
                   />
                 ) : (
-                  <div className="h-12" />
+                  <div className="h-10" />
                 )}
-                <div className="border-t border-slate-300 pt-1.5">
+                <div className="border-t border-slate-300 pt-1">
                   <div className="font-semibold text-slate-900 text-xs">
                     {doc.signature.name || "Authorized Signatory"}
                   </div>
